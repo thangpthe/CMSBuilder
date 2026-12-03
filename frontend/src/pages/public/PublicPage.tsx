@@ -526,13 +526,13 @@ export default function PublicPage() {
   const article = resolvedPage || DEFAULT_SAMPLE_ARTICLE;
   const isDraftPreview = Boolean(isPreview && resolvedPage && resolvedPage.status !== 'published');
   const isAuthor = useMemo(() => {
-    if (isDraftPreview) return true;
+    // No bypass for draft preview — must be logged in and own the page
     if (!isAuthenticated || !user) return false;
     if (pageOwnerId !== null) {
       return String(pageOwnerId) === String(user.id);
     }
     return false;
-  }, [isDraftPreview, isAuthenticated, user, pageOwnerId]);
+  }, [isAuthenticated, user, pageOwnerId]);
 
   // Dynamic reading metrics
   const readingStats = useMemo(() => {
@@ -549,14 +549,19 @@ export default function PublicPage() {
   }, [article, realBlocks]);
 
   const displayUrl = useMemo(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cmsbuilder.vn';
+    // Prioritise draft preview URL first (even when slug exists, to avoid confusion with public URL)
+    if (isDraftPreview) {
+      const params = new URLSearchParams({ preview: '1' });
+      if (article.id && article.id !== 'sample-01') params.set('pageId', String(article.id));
+      const slugPart = article.slug ? `/${normalizeSlug(article.slug)}` : '';
+      return `${origin}/p${slugPart}?${params.toString()}`;
+    }
     const clean = article.slug && article.slug !== '/' ? normalizeSlug(article.slug) : '';
     if (clean) {
-      return `https://cmsbuilder.vn/p/${clean}`;
+      return `${origin}/p/${clean}`;
     }
-    if (isDraftPreview) {
-      return `https://cmsbuilder.vn/p?preview=1&pageId=${encodeURIComponent(article.id)}`;
-    }
-    return 'https://cmsbuilder.vn/p/gioi-thieu-san-pham-sprint-1';
+    return `${origin}/p/gioi-thieu-san-pham-sprint-1`;
   }, [article.id, article.slug, isDraftPreview]);
 
   // Smooth client-side navigation between published pages

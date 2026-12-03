@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import auth, health, media, pages, content_blocks, public_pages, users
+from app.routers import auth, health, media, pages, content_blocks, public_pages, sites, users
 from app.services.media_service import UPLOAD_DIR
 
 # Khoi tao FastAPI
@@ -48,6 +48,9 @@ app.include_router(auth.router)
 
 # Dang ky Users Router
 app.include_router(users.router)
+
+# Dang ky Sites Router
+app.include_router(sites.router)
 
 # Dang ky Media Router
 app.include_router(media.router)

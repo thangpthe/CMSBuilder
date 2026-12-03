@@ -9,8 +9,7 @@ from app.db.session import Base
 
 
 if TYPE_CHECKING:
-    from app.models.media import Media
-    from app.models.page import Page
+    from app.models.site import Site
 
 class User(Base):
     __tablename__ = "users"
@@ -65,13 +64,8 @@ class User(Base):
         server_default=func.now()
     )
 
-    # Quan he: Mot User co nhieu Media
-    media_items: Mapped[list["Media"]] = relationship(
-        "Media",
-        back_populates="owner"
-    )
-     # Mot User co nhieu Page
-    pages: Mapped[list["Page"]] = relationship(
-        "Page",
+    # Quan he: Mot User so huu nhieu Site
+    sites: Mapped[list["Site"]] = relationship(
+        "Site",
         back_populates="owner"
     )

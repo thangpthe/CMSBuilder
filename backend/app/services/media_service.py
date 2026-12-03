@@ -12,6 +12,8 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 from sqlalchemy import func, select
 from app.models.media import Media
+from app.models.site import Site
+from app.services.site_service import resolve_owned_site
 
 
 # Khoi tao Logger
@@ -292,15 +294,18 @@ def delete_stored_image(file_path: str) -> None:
 async def upload_image(
     db: Session,
     owner_id: int,
-    upload_file: UploadFile
+    upload_file: UploadFile,
+    site_id: int | None = None,
 ) -> Media:
+
+    site = resolve_owned_site(db, owner_id, site_id)
 
     # Luu file truoc
     stored_image = await store_image_file(upload_file)
 
-    # Tao ban ghi Media
+    # Tao ban ghi Media gan voi Site
     new_media = Media(
-        owner_id=owner_id,
+        site_id=site.id,
         original_filename=stored_image.original_filename,
         stored_filename=stored_image.stored_filename,
         file_path=stored_image.file_path,
@@ -339,19 +344,25 @@ async def upload_image(
 
         raise
 
-# Lay danh sach Media cua mot User
+# Lay danh sach Media cua mot User (theo Site hoac tat ca Site cua User)
 def get_user_media(
     db: Session,
     owner_id: int,
     skip: int = 0,
-    limit: int = 20
+    limit: int = 20,
+    site_id: int | None = None,
 ) -> tuple[list[Media], int]:
+
+    conditions = [Site.owner_id == owner_id]
+    if site_id is not None:
+        conditions.append(Media.site_id == site_id)
 
     # Dem tong so anh cua User
     count_statement = (
         select(func.count())
         .select_from(Media)
-        .where(Media.owner_id == owner_id)
+        .join(Site, Site.id == Media.site_id)
+        .where(*conditions)
     )
 
     total = db.scalar(count_statement) or 0
@@ -359,7 +370,8 @@ def get_user_media(
     # Lay danh sach anh theo trang
     statement = (
         select(Media)
-        .where(Media.owner_id == owner_id)
+        .join(Site, Site.id == Media.site_id)
+        .where(*conditions)
         .order_by(
             Media.created_at.desc(),
             Media.id.desc()
@@ -373,16 +385,20 @@ def get_user_media(
     return list(items), total
 
 
-# Lay mot Media theo ID va User so huu
+# Lay mot Media theo ID va User so huu Site
 def get_user_media_by_id(
     db: Session,
     media_id: int,
     owner_id: int
 ) -> Media | None:
 
-    statement = select(Media).where(
-        Media.id == media_id,
-        Media.owner_id == owner_id
+    statement = (
+        select(Media)
+        .join(Site, Site.id == Media.site_id)
+        .where(
+            Media.id == media_id,
+            Site.owner_id == owner_id
+        )
     )
 
     return db.scalar(statement)

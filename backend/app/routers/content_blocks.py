@@ -76,6 +76,7 @@ def serialize_block(
     return PageBlockResponse(
         id=block.id,
         page_id=block.page_id,
+        site_id=block.site_id,
         type=block.type,
         content=block.content,
         media_id=block.media_id,

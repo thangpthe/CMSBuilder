@@ -58,7 +58,6 @@ def get_token_claims(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Kiểm tra chữ ký, hạn dùng và trạng thái thu hồi của JWT."""
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Khong tim thay hoac Token khong hop le.",
@@ -97,7 +96,6 @@ def get_current_user(
     claims: dict = Depends(get_token_claims),
     db: Session = Depends(get_db),
 ) -> User:
-    """Lấy tài khoản đang hoạt động từ JWT đã được kiểm tra."""
     current_user = db.get(User, int(claims["sub"]))
 
     if current_user is None:
