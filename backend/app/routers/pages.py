@@ -1,4 +1,4 @@
-from fastapi import (
+﻿from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
@@ -6,7 +6,7 @@ from fastapi import (
     Request,
     status,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
 from app.db.session import get_db
@@ -73,13 +73,13 @@ def _serialize_page_response(page: Page) -> PageResponse:
     response_model=PageResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def create_page_api(
+async def create_page_api(
     page_data: PageCreateRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     try:
-        page = create_page(
+        page = await create_page(
             db=db,
             owner_id=current_user.id,
             title=page_data.title,
@@ -105,14 +105,14 @@ def create_page_api(
     "",
     response_model=PageListResponse,
 )
-def list_pages_api(
+async def list_pages_api(
     site_id: int | None = Query(default=None, gt=0),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    items, total = get_user_pages(
+    items, total = await get_user_pages(
         db=db,
         owner_id=current_user.id,
         skip=skip,
@@ -133,13 +133,13 @@ def list_pages_api(
     "/{page_id}",
     response_model=PageDetailResponse,
 )
-def get_page_detail_api(
+async def get_page_detail_api(
     page_id: int,
     request: Request,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    page = get_user_page_by_id(
+    page = await get_user_page_by_id(
         db=db,
         page_id=page_id,
         owner_id=current_user.id,
@@ -203,13 +203,13 @@ def get_page_detail_api(
     "/{page_id}/publish",
     response_model=PageResponse,
 )
-def publish_page_api(
+async def publish_page_api(
     page_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     try:
-        page = publish_page(
+        page = await publish_page(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -227,16 +227,16 @@ def publish_page_api(
     "/{page_id}",
     response_model=PageResponse,
 )
-def update_page_api(
+async def update_page_api(
     page_id: int,
     page_data: PageUpdateRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     fields_set = page_data.model_fields_set
 
     try:
-        page = update_page(
+        page = await update_page(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -265,20 +265,20 @@ def update_page_api(
     "/{page_id}",
     status_code=status.HTTP_200_OK,
 )
-def delete_page_api(
+async def delete_page_api(
     page_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     try:
-        delete_page(
+        await delete_page(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
         )
         return {
             "success": True,
-            "message": "Đã xóa trang thành công",
+            "message": "ÄÃ£ xÃ³a trang thÃ nh cÃ´ng",
         }
     except PageNotFoundError as error:
         raise HTTPException(
@@ -292,13 +292,13 @@ def delete_page_api(
     "/{page_id}/unpublish",
     response_model=PageResponse,
 )
-def unpublish_page_api(
+async def unpublish_page_api(
     page_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     try:
-        page = unpublish_page(
+        page = await unpublish_page(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -316,12 +316,12 @@ def unpublish_page_api(
     "/{page_id}/versions",
     response_model=PageVersionListResponse,
 )
-def list_page_versions_api(
+async def list_page_versions_api(
     page_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    versions = get_page_versions(db=db, page_id=page_id, owner_id=current_user.id)
+    versions = await get_page_versions(db=db, page_id=page_id, owner_id=current_user.id)
     if versions is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -338,14 +338,14 @@ def list_page_versions_api(
     "/{page_id}/versions/{version_id}/restore",
     response_model=PageResponse,
 )
-def restore_page_version_api(
+async def restore_page_version_api(
     page_id: int,
     version_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     try:
-        page = restore_page_version(
+        page = await restore_page_version(
             db=db,
             page_id=page_id,
             version_id=version_id,
@@ -362,3 +362,5 @@ def restore_page_version_api(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         )
+
+

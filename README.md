@@ -1,549 +1,614 @@
-# CMSBuilder – Frontend
+# CMSBuilder
 
-## 1. Giới thiệu
+CMSBuilder là hệ thống quản lý nội dung (Content Management System – CMS), hỗ trợ người dùng tạo, biên tập, quản lý và xuất bản các trang nội dung đa phương tiện thông qua Page Builder.
 
-CMSBuilder là hệ thống quản lý và xây dựng trang nội dung đa phương tiện (CMS Page Builder).
+---
 
-Frontend được xây dựng bằng ReactJS, sử dụng Vite làm công cụ khởi tạo và chạy ứng dụng.
+## 1. Tính năng
 
-README này hướng dẫn các thành viên trong nhóm cài đặt môi trường và chạy frontend trên máy local.
+### Tài khoản và phân quyền
 
-## 2. Công nghệ sử dụng
+- Đăng ký, đăng nhập bằng username hoặc email.
+- Xác thực bằng JWT Bearer Token.
+- Lấy thông tin tài khoản hiện tại và đăng xuất/thu hồi token.
+- Hỗ trợ vai trò `system_admin` và `page_admin`.
+- Backend kiểm tra quyền truy cập và quyền sở hữu tài nguyên.
 
-| Công nghệ        | Phiên bản |
-| ---------------- | --------- |
-| React            | 18.2.0    |
-| React DOM        | 18.2.0    |
-| Vite             | 5.4.x     |
-| React Router DOM | 6.28.x    |
-| Axios            | 1.7.x     |
+### Quản lý trang và Page Builder
 
-## 3. Yêu cầu môi trường
+- Tạo, xem danh sách, xem chi tiết, cập nhật và xóa trang.
+- Quản lý tiêu đề, mô tả, slug và trạng thái xuất bản.
+- Tạo, cập nhật, xóa và sắp xếp các khối nội dung.
+- Hỗ trợ block văn bản, hình ảnh và video.
+- Đồng bộ danh sách block thông qua API bulk sync.
 
-Trước khi chạy dự án, cần cài đặt:
+### Media và xuất bản
 
-- npm (được cài kèm Node.js).
-- Git.
-- Visual Studio Code hoặc IDE tương đương.
+- Upload hình ảnh JPG/JPEG/PNG, giới hạn 5 MB.
+- Kiểm tra phần mở rộng, MIME type và nội dung thực tế của ảnh.
+- Xem trước bản nháp theo quyền sở hữu.
+- Publish/Unpublish trang.
+- Liệt kê các trang đã xuất bản và truy cập trang công khai theo slug.
 
-Kiểm tra phiên bản đã cài:
+---
+
+## 2. Công nghệ
+
+| Thành phần        | Công nghệ                    |
+| ----------------- | ---------------------------- |
+| Frontend          | React 18, TypeScript, Vite 5 |
+| Routing           | React Router DOM 6           |
+| HTTP Client       | Axios                        |
+| Icons             | Lucide React, React Icons    |
+| Backend           | Python, FastAPI, Uvicorn     |
+| Validation        | Pydantic 2                   |
+| ORM               | SQLAlchemy 2                 |
+| Migration         | Alembic                      |
+| Database          | PostgreSQL                   |
+| PostgreSQL driver | Psycopg 3                    |
+| Authentication    | PyJWT                        |
+| Password hashing  | pwdlib + Argon2              |
+| Image processing  | Pillow                       |
+| Upload            | python-multipart             |
+| Environment       | python-dotenv                |
+
+### Yêu cầu môi trường
+
+- Git
+- Node.js và npm
+- Python 3.12
+- PostgreSQL hoặc PostgreSQL managed database (nhóm hiện sử dụng Neon PostgreSQL)
+- IDE khuyến nghị: Visual Studio Code
+
+Kiểm tra cài đặt:
 
 ```bash
-node -v
-npm -v
 git --version
+node --version
+npm --version
+python --version
 ```
 
-Nếu Node.js chưa đúng phiên bản, cần cài đặt phiên bản phù hợp trước khi tiếp tục.
+---
 
-## 4. Tải source code
+## 3. Cấu trúc repository
 
-Nếu chưa có source code:
+```text
+CMSBuilder/
+├── backend/
+│   ├── alembic/
+│   │   └── versions/          # Database migrations
+│   ├── app/
+│   │   ├── core/              # Config, JWT, security
+│   │   ├── db/                # SQLAlchemy engine/session
+│   │   ├── models/            # ORM models
+│   │   ├── routers/           # API endpoints
+│   │   ├── schemas/           # Pydantic schemas
+│   │   ├── services/          # Business logic
+│   │   └── main.py            # FastAPI application
+│   ├── scripts/
+│   ├── uploads/images/        # Local image storage
+│   ├── .env.example
+│   ├── alembic.ini
+│   └── requirements.txt
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── components/
+│   │   ├── contexts/
+│   │   ├── features/
+│   │   ├── hooks/
+│   │   ├── pages/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── styles/
+│   │   └── utils/
+│   ├── package.json
+│   └── package-lock.json
+└── README.md
+```
+
+Đây là sơ đồ các thư mục chính; các thư mục con có thể thay đổi trong quá trình phát triển.
+
+---
+
+## 4. Cài đặt và chạy local
+
+Nên mở hai Terminal riêng: một chạy Backend, một chạy Frontend.
+
+### 4.1. Clone repository
+
+Lấy nhánh tích hợp `develop`:
 
 ```bash
-git clone <GITHUB_REPOSITORY_URL>
+git clone --branch develop https://github.com/thangpthe/CMSBuilder.git
+cd CMSBuilder
 ```
 
-Di chuyển vào thư mục dự án:
+Nếu cần làm việc trên nhánh khác, thay `develop` bằng tên nhánh tương ứng.
+
+### 4.2. Cài đặt Backend
 
 ```bash
-cd <PROJECT_FOLDER>
+cd backend
 ```
 
-Nếu frontend nằm trong thư mục `frontend`:
+Tạo virtual environment:
+
+**Windows PowerShell**
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS/Linux**
 
 ```bash
-cd frontend
+python3.12 -m venv .venv
+source .venv/bin/activate
 ```
 
-Nếu đã có source code trên máy, chỉ cần mở Terminal tại thư mục `frontend`.
-
-## 5. Cài đặt dependencies
-
-Chạy lệnh:
+Cài dependencies:
 
 ```bash
-npm install
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-Lệnh này sẽ cài đặt các thư viện được khai báo trong `package.json`.
+Tạo file cấu hình:
 
-**Lưu ý:**
+**Windows PowerShell**
 
-- Ưu tiên sử dụng `npm install` khi cài đặt lần đầu.
-- Không tự ý xóa hoặc chỉnh sửa `package-lock.json`.
-- Các thành viên nên sử dụng chung file `package-lock.json` để hạn chế khác biệt phiên bản thư viện.
-
-## 6. Cấu hình môi trường
-
-Tạo file `.env` trong thư mục `frontend` nếu dự án chưa có.
-
-Ví dụ:
-
-```env
-VITE_API_URL=http://127.0.0.1:8000
+```powershell
+Copy-Item .env.example .env
 ```
 
-Trong đó:
-
-- `VITE_API_URL`: địa chỉ Backend API.
-- `127.0.0.1:8000`: địa chỉ minh họa, cần thay đổi nếu Backend chạy ở địa chỉ hoặc cổng khác.
-
-Nếu dự án có file `.env.example`, có thể sao chép:
+**macOS/Linux**
 
 ```bash
 cp .env.example .env
 ```
 
-Trên Windows CMD:
+Cấu hình `backend/.env`:
 
-```cmd
-copy .env.example .env
+```env
+DATABASE_URL=postgresql+psycopg://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require
+JWT_SECRET_KEY=REPLACE_WITH_A_LONG_RANDOM_SECRET
+JWT_ALGORITHM=HS256
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES=60
 ```
 
-**Lưu ý:** Không commit file `.env` chứa cấu hình cá nhân hoặc thông tin bí mật lên GitHub. Nên commit `.env.example` để các thành viên khác biết những biến môi trường cần khai báo.
+| Biến                              | Ý nghĩa                                                  |
+| --------------------------------- | -------------------------------------------------------- |
+| `DATABASE_URL`                    | Chuỗi kết nối PostgreSQL                                 |
+| `JWT_SECRET_KEY`                  | Khóa bí mật ký JWT; thay bằng giá trị ngẫu nhiên đủ mạnh |
+| `JWT_ALGORITHM`                   | Thuật toán ký JWT, hiện dùng `HS256`                     |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Thời hạn access token, tính bằng phút                    |
 
-## 7. Chạy frontend trên local
+**Bảo mật:** Không commit `.env`, không chia sẻ connection string hoặc JWT secret. Không sử dụng giá trị mẫu trong môi trường triển khai thật.
 
-Sau khi cài đặt dependencies và cấu hình môi trường, chạy:
+### 4.3. Chạy database migration
+
+Đảm bảo `DATABASE_URL` trỏ đúng database, sau đó chạy từ thư mục `backend`:
+
+```bash
+alembic upgrade head
+```
+
+Kiểm tra revision và trạng thái model:
+
+```bash
+alembic current
+alembic check
+```
+
+Khi thay đổi ORM model, cần tạo và review migration tương ứng. Không sửa schema database dùng chung một cách thủ công nếu chưa thống nhất với nhóm.
+
+### 4.4. Khởi động Backend
+
+Từ thư mục `backend`:
+
+```bash
+python -m uvicorn app.main:app --reload
+```
+
+Các địa chỉ mặc định:
+
+| Dịch vụ      | URL                            |
+| ------------ | ------------------------------ |
+| API          | `http://127.0.0.1:8000`        |
+| Swagger UI   | `http://127.0.0.1:8000/docs`   |
+| ReDoc        | `http://127.0.0.1:8000/redoc`  |
+| Health check | `http://127.0.0.1:8000/health` |
+
+### 4.5. Cài đặt và chạy Frontend
+
+Mở Terminal thứ hai tại thư mục gốc:
+
+```bash
+cd frontend
+npm ci
+```
+
+Tạo `frontend/.env`:
+
+```env
+VITE_API_URL=http://127.0.0.1:8000
+```
+
+Khởi động Vite:
 
 ```bash
 npm run dev
 ```
 
-Nếu chạy thành công, Vite sẽ hiển thị địa chỉ truy cập, thường có dạng:
+Mở địa chỉ được hiển thị trong Terminal, mặc định thường là `http://localhost:5173`.
 
-```text
-Local: http://localhost:5173/
-```
+Sau khi thay đổi `.env`, cần khởi động lại Vite.
 
-Mở trình duyệt và truy cập:
+### 4.6. Kiểm tra và build Frontend
 
-```text
-http://localhost:5173/
-```
-
-Để dừng ứng dụng, nhấn:
-
-```text
-Ctrl + C
-```
-
-**Lưu ý:** Nếu Frontend cần gọi API, Backend cũng phải được khởi động và cấu hình đúng địa chỉ trong `.env`.
-
-## 8. Các lệnh thường dùng
-
-| Lệnh              | Chức năng                          |
-| ----------------- | ---------------------------------- |
-| `npm install`     | Cài đặt dependencies               |
-| `npm run dev`     | Chạy ứng dụng ở chế độ development |
-| `npm run build`   | Build ứng dụng                     |
-| `npm run preview` | Xem thử bản build local            |
-| `npm list`        | Kiểm tra các package đã cài        |
-
-Kiểm tra phiên bản các thư viện chính:
+Các script được khai báo trong `frontend/package.json`:
 
 ```bash
-npm list react react-dom vite react-router-dom axios
-```
-
-## 9. Build dự án
-
-Để kiểm tra khả năng build của frontend:
-
-```bash
+npm run lint
 npm run build
-```
-
-Nếu build thành công, Vite sẽ tạo thư mục:
-
-```text
-dist/
-```
-
-Có thể xem thử bản build bằng lệnh:
-
-```bash
 npm run preview
 ```
 
-## 10. Cấu trúc thư mục
-
-Cấu trúc thư mục frontend dự kiến:
-
-```text
-frontend/
-├── public/
-├── src/
-│   ├── assets/
-│   ├── components/
-│   ├── pages/
-│   ├── services/
-│   ├── contexts/
-│   ├── hooks/
-│   ├── routes/
-│   ├── utils/
-│   ├── styles/
-│   ├── App.jsx
-│   └── main.jsx
-├── .env
-├── .env.example
-├── .gitignore
-├── index.html
-├── package.json
-├── package-lock.json
-└── vite.config.js
-```
-
-Các thư mục có thể được bổ sung hoặc điều chỉnh trong quá trình phát triển.
-
-## 11. Quy trình làm việc nhóm
-
-Để hạn chế xung đột code, các thành viên cần tuân thủ Git Workflow của dự án.
-
-### Bước 1: Cập nhật code mới nhất
-
-```bash
-git checkout develop
-git pull origin develop
-```
-
-### Bước 2: Tạo branch làm việc
-
-Ví dụ:
-
-```bash
-git checkout -b feature/frontend-login
-```
-
-Tên branch nên thể hiện chức năng đang thực hiện:
-
-```text
-feature/frontend-login
-feature/page-management
-feature/page-builder
-feature/public-page
-fix/login-validation
-```
-
-### Bước 3: Thực hiện công việc
-
-Sau khi hoàn thành một phần chức năng, kiểm tra ứng dụng trên local trước khi commit.
-
-### Bước 4: Commit code
-
-```bash
-git add .
-git commit -m "feat: implement login page"
-```
-
-### Bước 5: Push branch lên GitHub
-
-```bash
-git push origin feature/frontend-login
-```
-
-### Bước 6: Tạo Pull Request
-
-- Tạo Pull Request từ branch cá nhân vào `develop`.
-- Mô tả rõ chức năng đã thực hiện.
-- Chờ thành viên phụ trách review.
-- Chỉ merge sau khi đã kiểm tra và thống nhất.
-
-**Quy định:** Không phát triển trực tiếp trên branch `main`. Không tự ý merge code chưa được review.
-
-## 12. Xử lý lỗi thường gặp
-
-### Lỗi 1: `npm install` thất bại
-
-Thử kiểm tra phiên bản Node.js và npm:
-
-```bash
-node -v
-npm -v
-```
-
-Nếu vẫn gặp lỗi, có thể thử cài đặt lại dependencies:
-
-```bash
-npm install
-```
-
-### Lỗi 2: Cổng 5173 đã được sử dụng
-
-Vite có thể tự chuyển sang cổng khác, ví dụ:
-
-```text
-http://localhost:5174/
-```
-
-Truy cập đúng địa chỉ được hiển thị trong Terminal.
-
-### Lỗi 3: Frontend không kết nối được Backend
-
-Kiểm tra:
-
-- Backend đã được khởi động chưa.
-- Địa chỉ `VITE_API_URL` trong file `.env` đã chính xác chưa.
-- Backend đã cấu hình CORS cho địa chỉ Frontend chưa.
-- API endpoint có đúng với tài liệu thống nhất giữa Frontend và Backend không.
-
-Sau khi thay đổi file `.env`, cần khởi động lại Vite.
-
-### Lỗi 4: Không tìm thấy package hoặc module
-
-Chạy:
-
-```bash
-npm install
-```
-
-Nếu vừa thêm package mới, kiểm tra package đã được khai báo trong `package.json` chưa.
+- `lint`: kiểm tra TypeScript cho cấu hình ứng dụng và cấu hình Vite.
+- `build`: kiểm tra TypeScript và tạo bản build production.
+- `preview`: chạy thử bản build production.
+- Thư mục build: `frontend/dist/`.
 
 ---
 
-## 13. Hoàn tất
+## 5. API tổng quan
 
-Sau khi thực hiện đầy đủ các bước trên, thành viên có thể chạy CMSBuilder Frontend trên máy local.
+Xem schema và thử API tại `http://127.0.0.1:8000/docs`.
 
-Lệnh chạy nhanh:
+| Nhóm         | Method | Endpoint                                 | Mô tả                                        |
+| ------------ | ------ | ---------------------------------------- | -------------------------------------------- |
+| Health       | GET    | `/health`                                | Kiểm tra API                                 |
+| Auth         | POST   | `/api/auth/register`                     | Đăng ký                                      |
+| Auth         | POST   | `/api/auth/login`                        | Đăng nhập, nhận JWT                          |
+| Auth         | GET    | `/api/auth/me`                           | Thông tin người dùng hiện tại                |
+| Auth         | POST   | `/api/auth/logout`                       | Đăng xuất/thu hồi token                      |
+| Users        | GET    | `/api/users`                             | Danh sách người dùng; yêu cầu `system_admin` |
+| Pages        | POST   | `/api/pages`                             | Tạo trang                                    |
+| Pages        | GET    | `/api/pages`                             | Danh sách trang của người dùng               |
+| Pages        | GET    | `/api/pages/{page_id}`                   | Chi tiết trang và blocks                     |
+| Pages        | PUT    | `/api/pages/{page_id}`                   | Cập nhật trang                               |
+| Pages        | DELETE | `/api/pages/{page_id}`                   | Xóa trang                                    |
+| Pages        | POST   | `/api/pages/{page_id}/publish`           | Xuất bản                                     |
+| Pages        | POST   | `/api/pages/{page_id}/unpublish`         | Gỡ xuất bản                                  |
+| Blocks       | POST   | `/api/pages/{page_id}/blocks`            | Tạo block                                    |
+| Blocks       | GET    | `/api/pages/{page_id}/blocks`            | Danh sách blocks                             |
+| Blocks       | PUT    | `/api/pages/{page_id}/blocks/reorder`    | Sắp xếp blocks                               |
+| Blocks       | PUT    | `/api/pages/{page_id}/blocks/sync`       | Đồng bộ blocks                               |
+| Blocks       | PUT    | `/api/pages/{page_id}/blocks/{block_id}` | Cập nhật block                               |
+| Blocks       | DELETE | `/api/pages/{page_id}/blocks/{block_id}` | Xóa block                                    |
+| Media        | POST   | `/api/media/upload`                      | Upload hình ảnh                              |
+| Media        | GET    | `/api/media`                             | Danh sách media của user                     |
+| Media        | GET    | `/api/media/{media_id}`                  | Chi tiết media                               |
+| Public Pages | GET    | `/api/public/pages`                      | Danh sách trang đã xuất bản                  |
+| Public Pages | GET    | `/api/public/pages/{slug}`               | Trang công khai theo slug                    |
+
+Các API yêu cầu xác thực nhận token qua header:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Phân quyền phải được thực thi ở Backend; việc ẩn nút hoặc màn hình ở Frontend không thay thế kiểm tra quyền truy cập.
+
+---
+
+## 6. Database và migration
+
+Các bảng nghiệp vụ chính:
+
+| Bảng             | Chức năng                                |
+| ---------------- | ---------------------------------------- |
+| `users`          | Tài khoản, thông tin xác thực và vai trò |
+| `pages`          | Trang do người dùng tạo                  |
+| `content_blocks` | Các khối nội dung thuộc trang            |
+| `media`          | Metadata hình ảnh tải lên                |
+| `revoked_tokens` | JWT đã bị thu hồi                        |
+
+Lệnh Alembic:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+alembic current
+alembic history
+alembic upgrade head
+alembic check
 ```
 
-Địa chỉ truy cập mặc định:
+Quy trình thay đổi database:
+
+1. Cập nhật ORM model.
+2. Tạo migration.
+3. Review nội dung migration.
+4. Chạy migration trên database phát triển.
+5. Kiểm tra schema và chức năng liên quan.
+6. Commit model và migration cùng nhau.
+
+Không xóa database hoặc sửa lịch sử migration để xử lý lỗi khi chưa xác định nguyên nhân.
+
+---
+
+## 7. Lưu trữ hình ảnh
+
+Trong source hiện tại, ảnh được lưu cục bộ tại:
 
 ```text
-http://localhost:5173/
+backend/uploads/images/
 ```
 
-**Lưu ý:** Mỗi thành viên cần cập nhật source code mới nhất từ branch `develop` trước khi bắt đầu công việc.
+Metadata được lưu trong bảng `media`; block hình ảnh tham chiếu đến bản ghi media tương ứng.
 
-# HƯỚNG DẪN SỬ DỤNG GIT VÀ LÀM VIỆC NHÓM
+**Lưu ý triển khai:** filesystem của một số nền tảng hosting có thể là ephemeral, tức tệp có thể mất khi restart, redeploy hoặc thay instance. Vì vậy, không nên dùng thư mục local làm nơi lưu ảnh bền vững cho production. Cần tích hợp object/image storage như Cloudinary hoặc Amazon S3 trước khi triển khai lâu dài.
 
-## Dự án CMSBuilder
+**Cloudinary/S3 chưa được tích hợp trong source được mô tả tại README này.**
 
-### 1. Quy định chung
+---
 
-Nhóm sử dụng GitHub để quản lý source code theo mô hình:
+## 8. Git workflow
 
-- `main`: Chứa phiên bản ổn định của dự án.
-- `develop`: Chứa code mới nhất đã được tích hợp của toàn nhóm.
-- `feature/<ten-thanh-vien>`: Branch làm việc riêng của từng thành viên.
+Repository: https://github.com/thangpthe/CMSBuilder
 
-Mỗi thành viên được cấp một branch riêng. Thành viên chỉ code và push code lên branch của mình, không push trực tiếp lên `main` hoặc `develop`.
+| Branch      | Mục đích                |
+| ----------- | ----------------------- |
+| `main`      | Phiên bản ổn định       |
+| `develop`   | Nhánh tích hợp của nhóm |
+| `feature/*` | Phát triển tính năng    |
+| `fix/*`     | Sửa lỗi                 |
 
-### 2. Danh sách branch của các thành viên
+Branch thành viên đã được nhóm quy ước:
 
-| Thành viên       | Branch được sử dụng |
-| ---------------- | ------------------- |
-| Phùng Thế Thăng  | `feature/thang`     |
-| Đỗ Huy Đạt       | `feature/dat`       |
-| Nguyễn Nguyên Vũ | `feature/vu`        |
-| Tạ Thị Thủy      | `feature/thuy`      |
-| Nguyễn Quang Anh | `feature/quang-anh` |
+| Thành viên | Branch          |
+| ---------- | --------------- |
+| Thăng      | `feature/thang` |
+| Đạt        | `feature/dat`   |
+| Vũ         | `feature/vu`    |
+| Thủy       | `feature/thuy`  |
 
-### 3. Lần đầu tiên lấy source code về máy
+### Quy trình làm việc
 
-Mỗi thành viên thực hiện các bước sau:
+1. Cập nhật `develop`.
+2. Chuyển sang branch cá nhân/branch task.
+3. Thực hiện task và kiểm tra.
+4. Commit, push lên branch cá nhân.
+5. Tạo Pull Request vào `develop`.
+6. Team Leader/reviewer review và quyết định merge.
 
-**Bước 1: Clone repository**
+Ví dụ cập nhật branch cá nhân từ `develop`:
 
-Nếu chưa có source code trên máy:
-
-```
-git clone <GITHUB_REPOSITORY_URL>
-```
-
-Di chuyển vào thư mục dự án:
-
-```
-cd <PROJECT_FOLDER>
-```
-
-**Bước 2: Lấy danh sách branch mới nhất**
-
-```
+```bash
 git fetch origin
-```
-
-**Bước 3: Chuyển sang branch cá nhân**
-
-Ví dụ thành viên Đỗ Huy Đạt:
-
-```
-git switch --track origin/feature/dat
-```
-
-Các thành viên khác thay tên branch tương ứng.
-
-**Bước 4: Lấy code mới nhất từ develop**
-
-```
-git merge origin/develop
-```
-
-Sau bước này, thành viên có source code từ `develop` và đang đứng trên branch cá nhân của mình.
-
-**Bước 5: Cài đặt dependencies**
-
-Đối với Frontend:
-
-```
-cd frontend
-npm install
-npm run dev
-```
-
-Đối với Backend, thực hiện theo README hướng dẫn chạy Backend của dự án.
-
-### 4. Quy trình làm việc hằng ngày
-
-Mỗi khi bắt đầu một buổi làm việc, thành viên thực hiện:
-
-**Bước 1: Chuyển sang branch cá nhân**
-
-Ví dụ:
-
-```
 git switch feature/dat
-```
-
-**Bước 2: Lấy code mới nhất từ GitHub**
-
-```
-git fetch origin
+git status
 git merge origin/develop
 ```
 
-Mục đích: Cập nhật những chức năng mà các thành viên khác đã hoàn thành và được tích hợp vào `develop`.
+Chỉ merge khi working tree sạch hoặc thay đổi đang làm đã được lưu an toàn.
 
-**Bước 3: Thực hiện task được phân công**
+Ví dụ commit và push:
 
-- Chỉ làm những task được giao trong Sprint Backlog.
-- Hạn chế chỉnh sửa file thuộc phạm vi phụ trách của thành viên khác.
-- Nếu cần chỉnh sửa file dùng chung, phải trao đổi với người đang phụ trách file đó.
-- Kiểm tra chức năng trước khi commit.
-
-**Bước 4: Commit code**
-
-Ví dụ:
-
-```
+```bash
 git add .
-git commit -m "feat: implement page management"
+git commit -m "feat: add page preview"
+git push origin feature/dat
 ```
 
 Quy ước commit:
 
-| Prefix     | Ý nghĩa                       | Ví dụ                            |
-| ---------- | ----------------------------- | -------------------------------- |
-| `feat`     | Thêm chức năng                | `feat: implement login`          |
-| `fix`      | Sửa lỗi                       | `fix: resolve login error`       |
-| `docs`     | Cập nhật tài liệu             | `docs: update frontend README`   |
-| `style`    | Chỉnh sửa giao diện/định dạng | `style: update dashboard layout` |
-| `refactor` | Tái cấu trúc code             | `refactor: organize components`  |
-| `test`     | Bổ sung kiểm thử              | `test: add login tests`          |
-| `chore`    | Cấu hình, công việc kỹ thuật  | `chore: update dependencies`     |
+| Prefix      | Ý nghĩa                       |
+| ----------- | ----------------------------- |
+| `feat:`     | Thêm tính năng                |
+| `fix:`      | Sửa lỗi                       |
+| `docs:`     | Cập nhật tài liệu             |
+| `refactor:` | Tái cấu trúc                  |
+| `test:`     | Bổ sung/cập nhật kiểm thử     |
+| `style:`    | Chỉnh sửa giao diện/định dạng |
+| `chore:`    | Cấu hình, bảo trì             |
 
-**Bước 5: Push code lên branch cá nhân**
+Nguyên tắc:
 
-```
-git push origin feature/dat
-```
+- Không phát triển trực tiếp trên `main`.
+- Không tự ý push/merge vào `develop` nếu chưa được phân quyền.
+- Không commit `.env`, secret, mật khẩu hoặc dữ liệu cá nhân.
+- Không force push, sửa lịch sử hoặc xóa branch của người khác khi chưa thống nhất.
+- Pull Request cần nêu phạm vi thay đổi, cách kiểm tra và ảnh minh họa nếu có thay đổi UI.
+- Không báo kiểm thử đạt nếu chưa thực sự chạy kiểm thử.
 
-Thay `feature/dat` bằng branch của thành viên tương ứng.
+---
 
-### 5. Quy trình đưa code lên develop
+## 9. Checklist trước khi tạo Pull Request
 
-Sau khi hoàn thành task:
+### Frontend
 
-1. Thành viên push code lên branch cá nhân.
-2. Truy cập repository trên GitHub.
-3. Chọn Pull Requests.
-4. Nhấn New Pull Request.
-5. Chọn:
-   - Base: `develop`
-   - Compare: branch cá nhân của mình.
-6. Viết mô tả chức năng đã hoàn thành.
-7. Tạo Pull Request và thông báo Team Leader.
-8. Team Leader kiểm tra, review và merge nếu đạt yêu cầu.
+- [ ] `npm ci` cài dependencies thành công.
+- [ ] `npm run lint` thành công.
+- [ ] `npm run build` thành công.
+- [ ] Các màn hình liên quan hoạt động đúng.
+- [ ] Không có lỗi nghiêm trọng trong Browser Console.
+- [ ] Frontend gọi đúng Backend URL.
 
-**Không tự ý merge Pull Request nếu chưa được Team Leader đồng ý.**
+### Backend
 
-### 6. Sau khi code được merge vào develop
+- [ ] Cài đặt dependencies thành công.
+- [ ] Backend khởi động được.
+- [ ] `/health` trả về trạng thái hoạt động.
+- [ ] Kết nối đúng PostgreSQL.
+- [ ] Alembic revision hợp lệ.
+- [ ] Kiểm tra model/migration khi task có thay đổi database.
+- [ ] API kiểm tra dữ liệu đầu vào, quyền sở hữu và quyền truy cập.
+- [ ] Không trả thông tin nhạy cảm trong response/log.
 
-Khi một thành viên khác đã merge code vào `develop`, những thành viên còn lại cần cập nhật branch cá nhân trước khi tiếp tục làm việc:
+### Tích hợp nghiệp vụ
 
-```
-git fetch origin
-git merge origin/develop
-```
+- [ ] Đăng ký và đăng nhập.
+- [ ] Tạo và cập nhật trang.
+- [ ] Thêm, sửa, xóa, sắp xếp block.
+- [ ] Upload và hiển thị hình ảnh.
+- [ ] Lưu trang, tải lại và xác nhận dữ liệu được khôi phục.
+- [ ] Xem trước bản nháp đúng quyền sở hữu.
+- [ ] Publish và truy cập trang công khai.
+- [ ] Unpublish và xác nhận trang không còn truy cập công khai.
+- [ ] Tài khoản không có quyền không thể truy cập tài nguyên của người dùng khác.
 
-Lệnh trên cần được thực hiện khi đang đứng ở branch cá nhân.
+---
 
-Nếu có xung đột (conflict), không tự ý xóa hoặc ghi đè code của thành viên khác. Hãy thông báo Team Leader để cùng xử lý.
+## 10. Triển khai
 
-### 7. Các nguyên tắc bắt buộc
+Có thể triển khai các thành phần thành những dịch vụ riêng:
 
-1. Không code trực tiếp trên `main` hoặc `develop`.
-2. Không push trực tiếp lên `develop`.
-3. Mỗi thành viên chỉ push lên branch được phân công.
-4. Luôn cập nhật code từ `develop` trước khi bắt đầu task.
-5. Không commit file `.env` chứa thông tin cá nhân hoặc bí mật.
-6. Không tự ý xóa, đổi tên branch hoặc sửa lịch sử Git của người khác.
-7. Phải kiểm tra code trước khi push.
-8. Mọi code muốn tích hợp vào dự án đều phải thông qua Pull Request.
+- **Backend:** hosting hỗ trợ Python/FastAPI.
+- **Frontend:** static hosting hỗ trợ Vite build.
+- **Database:** PostgreSQL managed service, ví dụ Neon.
 
-### 8. Bảng lệnh Git cần nhớ
+### Backend
 
-| Mục đích                 | Lệnh                          |
-| ------------------------ | ----------------------------- |
-| Kiểm tra branch hiện tại | `git branch`                  |
-| Chuyển branch cá nhân    | `git switch feature/dat`      |
-| Lấy thông tin mới nhất   | `git fetch origin`            |
-| Cập nhật từ develop      | `git merge origin/develop`    |
-| Kiểm tra thay đổi        | `git status`                  |
-| Thêm file vào commit     | `git add .`                   |
-| Commit code              | `git commit -m "feat: ..."`   |
-| Push code                | `git push origin feature/dat` |
+Lệnh chạy production tham khảo:
 
-### 9. Quy trình tóm tắt
-
-**Mỗi thành viên chỉ cần nhớ:**
-
-```
-# 1. Chuyển sang branch cá nhân
-git switch feature/dat
-
-# 2. Lấy thông tin mới nhất
-git fetch origin
-
-# 3. Cập nhật code từ develop
-git merge origin/develop
-
-# 4. Code và kiểm tra chức năng
-
-# 5. Commit
-git add .
-git commit -m "feat: ten-chuc-nang"
-
-# 6. Push lên branch cá nhân
-git push origin feature/dat
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
 ```
 
-Sau đó tạo Pull Request từ branch cá nhân vào `develop`.
+Các biến môi trường cần cấu hình:
 
-**Mục tiêu:** Giữ `main` ổn định, dùng `develop` làm nơi tích hợp code và mỗi thành viên phát triển độc lập trên branch riêng. Nhóm thống nhất chỉ có Team Leader chịu trách nhiệm review và merge code vào `develop`.
+```env
+DATABASE_URL=...
+JWT_SECRET_KEY=...
+JWT_ALGORITHM=HS256
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES=60
+CORS_ORIGINS=https://your-frontend-domain.example
+```
 
-## 3. Một lưu ý mình muốn bạn thống nhất trước khi gửi nhóm
+`CORS_ORIGINS` là danh sách origin Frontend được phép gọi Backend; nhiều origin phân tách bằng dấu phẩy.
 
-Có hai tình huống khác nhau:
+### Frontend
 
-- Lần đầu: Thành viên clone repository, checkout branch cá nhân và lấy code từ `develop`.
-- Những lần tiếp theo: Chỉ cần `fetch` và `merge origin/develop` khi đang ở branch cá nhân.
+Build command:
 
-Đặc biệt, nếu một thành viên đang có code chưa commit thì phải commit hoặc lưu lại trước khi merge để tránh mất thay đổi.
+```bash
+npm ci && npm run build
+```
+
+Output directory:
+
+```text
+dist
+```
+
+Biến môi trường build:
+
+```env
+VITE_API_URL=https://your-backend-domain.example
+```
+
+Thay domain ví dụ bằng domain thực tế. Không đưa secret Backend vào biến `VITE_*` vì các giá trị này có thể được đọc từ trình duyệt.
+
+### Lưu ý
+
+- Dùng HTTPS cho môi trường deploy.
+- Cấu hình CORS theo domain Frontend thực tế.
+- Dùng secret riêng cho môi trường deploy.
+- Kiểm tra kết nối PostgreSQL từ hosting.
+- Thiết lập lưu trữ ảnh bền vững trước khi phụ thuộc vào ảnh upload.
+- Kiểm thử lại đăng nhập, phân quyền, Page Builder, preview và publish sau deploy.
+
+---
+
+## 11. Xử lý sự cố
+
+### Frontend không gọi được Backend
+
+- Kiểm tra Backend đã chạy chưa.
+- Kiểm tra `VITE_API_URL`.
+- Kiểm tra `CORS_ORIGINS`.
+- Kiểm tra endpoint và port.
+- Khởi động lại Vite sau khi thay đổi `.env`.
+
+### Backend không kết nối PostgreSQL
+
+- Kiểm tra `DATABASE_URL`.
+- Kiểm tra database và thông tin xác thực.
+- Kiểm tra SSL/network policy của nhà cung cấp.
+- Đảm bảo `psycopg` đã được cài.
+
+Không chia sẻ connection string công khai vì có thể chứa thông tin xác thực.
+
+### API trả về 401
+
+- Kiểm tra header Bearer Token.
+- Kiểm tra token còn hạn hay đã bị thu hồi.
+- Đăng nhập lại nếu token không còn hợp lệ.
+
+### API trả về 403
+
+Tài khoản đã xác thực nhưng không có quyền thực hiện thao tác. Kiểm tra role và quyền sở hữu tài nguyên; không bỏ kiểm tra quyền ở Backend để né lỗi.
+
+### Ảnh không hiển thị sau deploy
+
+Kiểm tra URL ảnh, thư mục `backend/uploads/images/` và chính sách filesystem của hosting. Nếu filesystem là ephemeral, chuyển sang object/image storage bền vững.
+
+### Alembic lỗi hoặc schema không đồng bộ
+
+```bash
+alembic current
+alembic history
+alembic check
+```
+
+Đối chiếu revision database với các migration trong repository trước khi thay đổi dữ liệu.
+
+---
+
+## 12. Tài liệu tham khảo
+
+- Repository: https://github.com/thangpthe/CMSBuilder
+- FastAPI: https://fastapi.tiangolo.com/
+- React: https://react.dev/
+- Vite: https://vite.dev/
+- SQLAlchemy: https://docs.sqlalchemy.org/
+- Alembic: https://alembic.sqlalchemy.org/
+- PostgreSQL: https://www.postgresql.org/
+- Neon: https://neon.tech/
+
+---
+
+## 13. Khởi động nhanh
+
+Sau khi đã cấu hình `backend/.env` và `frontend/.env`, mở hai Terminal.
+
+**Terminal 1 – Backend (Windows PowerShell):**
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+alembic upgrade head
+python -m uvicorn app.main:app --reload
+```
+
+**Terminal 2 – Frontend:**
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Mở URL Frontend do Vite hiển thị. Tài liệu API:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+---
+
+**CMSBuilder – Team Development Project**

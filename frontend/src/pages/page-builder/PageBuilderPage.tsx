@@ -17,6 +17,7 @@ import SettingsPanel from '../../components/page-builder/SettingsPanel';
 import { initialBlocks } from '../../components/page-builder/data/initialBlocks';
 import pageService from '../../services/pageService';
 import blockService, { type PageBlockDto } from '../../services/blockService';
+import { useSite } from '../../hooks/useSite';
 import type {
   Block,
   BlockType,
@@ -139,6 +140,7 @@ function extractApiErrorMessage(err: unknown, fallback: string): string {
 }
 
 export default function PageBuilderPage() {
+  const { activeSite } = useSite();
   const [searchParams, setSearchParams] = useSearchParams();
   const pageId = searchParams.get('id');
   const pageSlug = searchParams.get('slug');
@@ -392,6 +394,7 @@ export default function PageBuilderPage() {
 
     if (targetPageId === null) {
       const createdPage = await pageService.createPage({
+        ...(activeSite?.id ? { site_id: Number(activeSite.id) } : {}),
         title: cleanTitle,
         description: cleanDescription,
         ...(cleanSlug ? { slug: cleanSlug } : {}),
@@ -570,7 +573,7 @@ export default function PageBuilderPage() {
     }
 
     return { pageId: targetPageId, slug: savedSlug };
-  }, [blocks, currentPageId, description, setSearchParams, slug, title]);
+  }, [activeSite?.id, blocks, currentPageId, description, setSearchParams, slug, title]);
 
   /**
    * PB-01: Validate blocks before submit.

@@ -1,7 +1,8 @@
-from pathlib import Path
+﻿from pathlib import Path
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.content_block import ContentBlock
 from app.models.media import Media
@@ -40,8 +41,8 @@ class InvalidBlockDataError(Exception):
     pass
 
 
-def _get_owned_page(db: Session, page_id: int, owner_id: int) -> Page:
-    page = db.scalar(
+async def _get_owned_page(db: AsyncSession, page_id: int, owner_id: int) -> Page:
+    page = await db.scalar(
         select(Page)
         .join(Site, Site.id == Page.site_id)
         .where(
@@ -54,8 +55,8 @@ def _get_owned_page(db: Session, page_id: int, owner_id: int) -> Page:
     return page
 
 
-def _validate_site_media(db: Session, media_id: int, site_id: int) -> Media:
-    media = db.scalar(
+async def _validate_site_media(db: AsyncSession, media_id: int, site_id: int) -> Media:
+    media = await db.scalar(
         select(Media).where(
             Media.id == media_id,
             Media.site_id == site_id,
@@ -76,8 +77,8 @@ def _validate_site_media(db: Session, media_id: int, site_id: int) -> Media:
     return media
 
 
-def _validate_and_normalize_block_payload(
-    db: Session,
+async def _validate_and_normalize_block_payload(
+    db: AsyncSession,
     *,
     site_id: int,
     block_type: str,
@@ -90,7 +91,7 @@ def _validate_and_normalize_block_payload(
     if block_type == "image":
         if media_id is None:
             raise InvalidBlockDataError("media_id la bat buoc doi voi Image Block.")
-        media = _validate_site_media(db, media_id, site_id)
+        media = await _validate_site_media(db, media_id, site_id)
         return content, media.id, media
 
     if media_id is not None:
@@ -110,14 +111,14 @@ def _validate_and_normalize_block_payload(
 
 
 # Tao Image Block va lien ket voi Media (giu tuong thich nguoc)
-def create_image_block(
-    db: Session,
+async def create_image_block(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
     media_id: int,
     order_index: int = 0,
 ) -> tuple[ContentBlock, Media]:
-    block, media = create_block(
+    block, media = await create_block(
         db=db,
         page_id=page_id,
         owner_id=owner_id,
@@ -131,8 +132,8 @@ def create_image_block(
 
 
 # Tao ContentBlock moi (text | image | video)
-def create_block(
-    db: Session,
+async def create_block(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
     block_type: str,
@@ -140,9 +141,9 @@ def create_block(
     media_id: int | None = None,
     order_index: int | None = None,
 ) -> tuple[ContentBlock, Media | None]:
-    page = _get_owned_page(db, page_id, owner_id)
+    page = await _get_owned_page(db, page_id, owner_id)
 
-    stored_content, stored_media_id, media = _validate_and_normalize_block_payload(
+    stored_content, stored_media_id, media = await _validate_and_normalize_block_payload(
         db,
         site_id=page.site_id,
         block_type=block_type,
@@ -151,7 +152,7 @@ def create_block(
     )
 
     if order_index is None:
-        max_order = db.scalar(
+        max_order = await db.scalar(
             select(func.max(ContentBlock.order_index)).where(
                 ContentBlock.page_id == page.id
             )
@@ -169,23 +170,23 @@ def create_block(
 
     try:
         db.add(new_block)
-        db.flush()
-        db.refresh(new_block)
-        db.commit()
+        await db.flush()
+        await db.refresh(new_block)
+        await db.commit()
         return new_block, media
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Lay danh sach ContentBlock cua Page theo thu tu
-def get_page_blocks(
-    db: Session,
+async def get_page_blocks(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> list[ContentBlock]:
-    _get_owned_page(db, page_id, owner_id)
+    await _get_owned_page(db, page_id, owner_id)
 
     statement = (
         select(ContentBlock)
@@ -193,12 +194,12 @@ def get_page_blocks(
         .where(ContentBlock.page_id == page_id)
         .order_by(ContentBlock.order_index.asc(), ContentBlock.id.asc())
     )
-    return list(db.scalars(statement).all())
+    return list((await db.scalars(statement)).all())
 
 
 # Cap nhat ContentBlock
-def update_block(
-    db: Session,
+async def update_block(
+    db: AsyncSession,
     page_id: int,
     block_id: int,
     owner_id: int,
@@ -209,9 +210,9 @@ def update_block(
     media_id_provided: bool = False,
     order_index_provided: bool = False,
 ) -> ContentBlock:
-    page = _get_owned_page(db, page_id, owner_id)
+    page = await _get_owned_page(db, page_id, owner_id)
 
-    block = db.scalar(
+    block = await db.scalar(
         select(ContentBlock)
         .options(selectinload(ContentBlock.media))
         .where(
@@ -230,7 +231,7 @@ def update_block(
             "Image Block bat buoc phai co media_id hop le, khong duoc cap nhat media_id = null."
         )
 
-    validated_content, validated_media_id, _ = _validate_and_normalize_block_payload(
+    validated_content, validated_media_id, _ = await _validate_and_normalize_block_payload(
         db,
         site_id=page.site_id,
         block_type=block.type,
@@ -245,9 +246,9 @@ def update_block(
         block.order_index = order_index
 
     try:
-        db.commit()
-        db.refresh(block)
-        refreshed = db.scalar(
+        await db.commit()
+        await db.refresh(block)
+        refreshed = await db.scalar(
             select(ContentBlock)
             .options(selectinload(ContentBlock.media))
             .where(ContentBlock.id == block.id)
@@ -255,20 +256,20 @@ def update_block(
         return refreshed or block
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Xoa ContentBlock
-def delete_block(
-    db: Session,
+async def delete_block(
+    db: AsyncSession,
     page_id: int,
     block_id: int,
     owner_id: int,
 ) -> None:
-    _get_owned_page(db, page_id, owner_id)
+    await _get_owned_page(db, page_id, owner_id)
 
-    block = db.scalar(
+    block = await db.scalar(
         select(ContentBlock).where(
             ContentBlock.id == block_id,
             ContentBlock.page_id == page_id,
@@ -278,29 +279,29 @@ def delete_block(
         raise BlockNotFoundError("Khong tim thay ContentBlock.")
 
     try:
-        db.delete(block)
-        db.commit()
+        await db.delete(block)
+        await db.commit()
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Sap xep lai thu tu ContentBlock
-def reorder_blocks(
-    db: Session,
+async def reorder_blocks(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
     block_ids: list[int],
 ) -> list[ContentBlock]:
-    _get_owned_page(db, page_id, owner_id)
+    await _get_owned_page(db, page_id, owner_id)
 
     blocks = list(
-        db.scalars(
+        (await db.scalars(
             select(ContentBlock)
             .where(ContentBlock.page_id == page_id)
             .order_by(ContentBlock.order_index.asc(), ContentBlock.id.asc())
-        ).all()
+        )).all()
     )
     block_map = {block.id: block for block in blocks}
 
@@ -325,28 +326,28 @@ def reorder_blocks(
         block_map[bid].order_index = index
 
     try:
-        db.commit()
-        return get_page_blocks(db, page_id, owner_id)
+        await db.commit()
+        return await get_page_blocks(db, page_id, owner_id)
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
-def bulk_sync_blocks(
-    db: Session,
+async def bulk_sync_blocks(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
     block_items: list[dict],
 ) -> list[ContentBlock]:
-    page = _get_owned_page(db, page_id, owner_id)
+    page = await _get_owned_page(db, page_id, owner_id)
 
     existing_blocks = list(
-        db.scalars(
+        (await db.scalars(
             select(ContentBlock)
             .options(selectinload(ContentBlock.media))
             .where(ContentBlock.page_id == page.id)
-        ).all()
+        )).all()
     )
     existing_map = {block.id: block for block in existing_blocks}
 
@@ -363,7 +364,7 @@ def bulk_sync_blocks(
             if order_index < 0:
                 raise InvalidBlockDataError("order_index phai >= 0.")
 
-            stored_content, stored_media_id, _ = _validate_and_normalize_block_payload(
+            stored_content, stored_media_id, _ = await _validate_and_normalize_block_payload(
                 db,
                 site_id=page.site_id,
                 block_type=block_type,
@@ -388,15 +389,14 @@ def bulk_sync_blocks(
                     order_index=order_index,
                 )
                 db.add(new_block)
-                db.flush()
-
         for old_block in existing_blocks:
             if old_block.id not in referenced_ids:
-                db.delete(old_block)
-
-        db.commit()
-        return get_page_blocks(db, page_id, owner_id)
+                await db.delete(old_block)
+        await db.commit()
+        return await get_page_blocks(db, page_id, owner_id)
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
+
+

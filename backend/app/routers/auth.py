@@ -1,9 +1,9 @@
-import time
+﻿import time
 import logging
 import jwt
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fastapi import (
     APIRouter,
@@ -46,16 +46,16 @@ router = APIRouter(
     "/login",
     response_model=TokenResponse
 )
-def login(
+async def login(
     login_data: LoginRequest,
-    db: Session = Depends(get_db)
+    db: AsyncSession = Depends(get_db)
 ):
 
     # Lay username hoac email
     identifier = login_data.identifier.strip()
     normalized_identifier = identifier.lower()
 
-    # Tim User trong Database (khong phan biet hoa thuong)
+    # Tim User trong Database
     statement = select(User).where(
         or_(
             func.lower(User.username) == normalized_identifier,
@@ -63,7 +63,7 @@ def login(
         )
     )
 
-    user = db.scalar(statement)
+    user = await db.scalar(statement)
 
     # Neu khong tim thay User
     if user is None:
@@ -80,7 +80,6 @@ def login(
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    # Kiem tra mat khau
     if not verify_password(
         login_data.password,
         user.hashed_password
@@ -92,7 +91,6 @@ def login(
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    # Kiem tra trang thai tai khoan
     if not user.is_active:
 
         raise HTTPException(
@@ -116,7 +114,7 @@ def login(
     )
 
 @router.get("/me")
-def read_current_user(user: User = Depends(get_current_user)):
+async def read_current_user(user: User = Depends(get_current_user)):
     return {
         "id": user.id,
         "username": user.username,
@@ -126,9 +124,9 @@ def read_current_user(user: User = Depends(get_current_user)):
 
 
 @router.post("/logout")
-def logout(
+async def logout(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ):
     if credentials and credentials.scheme.lower() == "bearer" and JWT_SECRET_KEY:
         try:
@@ -139,11 +137,11 @@ def logout(
                 options={"require": ["sub", "exp", "jti"]},
             )
             now = int(time.time())
-            db.execute(
+            await db.execute(
                 text("DELETE FROM revoked_tokens WHERE expires_at <= :now"),
                 {"now": now},
             )
-            db.execute(
+            await db.execute(
                 text("""
                     INSERT INTO revoked_tokens (jti, expires_at)
                     VALUES (:jti, :expires_at)
@@ -151,7 +149,7 @@ def logout(
                 """),
                 {"jti": claims["jti"], "expires_at": claims["exp"]},
             )
-            db.commit()
+            await db.commit()
         except Exception:
             # Token khong hop le hoac da het han -> khong can thu hoi
             pass
@@ -164,13 +162,13 @@ def logout(
     response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register(
+async def register(
     register_data: RegisterRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ):
     """Register a new page_admin user account."""
     # Check duplicate username case-insensitively
-    existing_username = db.scalar(
+    existing_username = await db.scalar(
         select(User).where(
             func.lower(User.username) == register_data.username.lower()
         )
@@ -178,12 +176,12 @@ def register(
     if existing_username is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Tên đăng nhập đã tồn tại.",
+            detail="TÃªn Ä‘Äƒng nháº­p Ä‘Ã£ tá»“n táº¡i.",
         )
 
     # Check duplicate email case-insensitively when provided
     if register_data.email is not None:
-        existing_email = db.scalar(
+        existing_email = await db.scalar(
             select(User).where(
                 func.lower(User.email) == register_data.email.lower()
             )
@@ -191,7 +189,7 @@ def register(
         if existing_email is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Email đã được sử dụng.",
+                detail="Email Ä‘Ã£ Ä‘Æ°á»£c sá»­ dá»¥ng.",
             )
 
     new_user = User(
@@ -204,18 +202,18 @@ def register(
 
     db.add(new_user)
     try:
-        db.commit()
+        await db.commit()
     except IntegrityError as error:
-        db.rollback()
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Tên đăng nhập hoặc email đã tồn tại.",
+            detail="TÃªn Ä‘Äƒng nháº­p hoáº·c email Ä‘Ã£ tá»“n táº¡i.",
         ) from error
 
-    db.refresh(new_user)
+    await db.refresh(new_user)
 
     return RegisterResponse(
-        message="Đăng ký tài khoản thành công. Vui lòng đăng nhập.",
+        message="ÄÄƒng kÃ½ tÃ i khoáº£n thÃ nh cÃ´ng. Vui lÃ²ng Ä‘Äƒng nháº­p.",
         user=UserAuthInfo(
             id=new_user.id,
             username=new_user.username,
@@ -223,3 +221,4 @@ def register(
             role=new_user.role,
         ),
     )
+

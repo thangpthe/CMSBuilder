@@ -1,4 +1,4 @@
-
+﻿
 import logging
 
 from fastapi import (
@@ -11,15 +11,20 @@ from fastapi import (
     status
 )
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Query
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.media import MediaUploadResponse
+from app.services.media_service import (
+    ImageValidationError,
+    upload_image
+)
 from app.schemas.media import (
-    MediaListResponse,
-    MediaResponse,
     MediaUploadResponse,
+    MediaResponse,
+    MediaListResponse
 )
 from app.services.media_service import (
     ImageValidationError,
@@ -27,7 +32,6 @@ from app.services.media_service import (
     get_user_media,
     get_user_media_by_id
 )
-from app.services.site_service import SiteNotFoundError
 
 # Khoi tao Logger
 logger = logging.getLogger(__name__)
@@ -54,29 +58,26 @@ def build_media_url(request: Request, media) -> str:
     "",
     response_model=MediaListResponse
 )
-def list_media(
+async def list_media(
     request: Request,
-    site_id: int | None = Query(default=None, gt=0),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     # Lay danh sach Media cua User hien tai
-    items, total = get_user_media(
+    items, total = await get_user_media(
         db=db,
         owner_id=current_user.id,
         skip=skip,
-        limit=limit,
-        site_id=site_id,
+        limit=limit
     )
 
     # Tao response cho tung hinh anh
     media_items = [
         MediaResponse(
             id=item.id,
-            site_id=item.site_id,
             original_filename=item.original_filename,
             stored_filename=item.stored_filename,
             url=build_media_url(request, item),
@@ -100,15 +101,15 @@ def list_media(
     "/{media_id}",
     response_model=MediaResponse
 )
-def get_media_detail(
+async def get_media_detail(
     media_id: int,
     request: Request,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     # Tim anh theo ID va nguoi so huu
-    media = get_user_media_by_id(
+    media = await get_user_media_by_id(
         db=db,
         media_id=media_id,
         owner_id=current_user.id
@@ -123,7 +124,6 @@ def get_media_detail(
 
     return MediaResponse(
         id=media.id,
-        site_id=media.site_id,
         original_filename=media.original_filename,
         stored_filename=media.stored_filename,
         url=build_media_url(request, media),
@@ -142,8 +142,7 @@ def get_media_detail(
 async def upload_image_api(
     request: Request,
     file: UploadFile = File(...),
-    site_id: int | None = Query(default=None, gt=0),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
@@ -153,8 +152,7 @@ async def upload_image_api(
         media = await upload_image(
             db=db,
             owner_id=current_user.id,
-            upload_file=file,
-            site_id=site_id,
+            upload_file=file
         )
 
         # Tao URL truy cap hinh anh
@@ -167,19 +165,11 @@ async def upload_image_api(
         # Tra ve thong tin anh
         return MediaUploadResponse(
             id=media.id,
-            site_id=media.site_id,
             original_filename=media.original_filename,
             stored_filename=media.stored_filename,
             url=image_url,
             mime_type=media.mime_type,
             size_bytes=media.size_bytes
-        )
-
-    except SiteNotFoundError as error:
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error)
         )
 
     except ImageValidationError as error:
@@ -204,3 +194,5 @@ async def upload_image_api(
 
         # Dong file sau khi xu ly
         await file.close()
+
+

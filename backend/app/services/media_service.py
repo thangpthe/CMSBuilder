@@ -1,4 +1,4 @@
-
+﻿
 import logging
 import tempfile
 import uuid
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from app.models.media import Media
 from app.models.site import Site
@@ -292,13 +292,13 @@ def delete_stored_image(file_path: str) -> None:
 
 # Upload anh va luu thong tin vao Database
 async def upload_image(
-    db: Session,
+    db: AsyncSession,
     owner_id: int,
     upload_file: UploadFile,
     site_id: int | None = None,
 ) -> Media:
 
-    site = resolve_owned_site(db, owner_id, site_id)
+    site = await resolve_owned_site(db, owner_id, site_id)
 
     # Luu file truoc
     stored_image = await store_image_file(upload_file)
@@ -318,20 +318,20 @@ async def upload_image(
         db.add(new_media)
 
         # Gui du lieu xuong Database nhung chua commit
-        db.flush()
+        await db.flush()
 
         # Lay cac gia tri do Database tao ra
-        db.refresh(new_media)
+        await db.refresh(new_media)
 
         # Xac nhan luu du lieu
-        db.commit()
+        await db.commit()
 
         return new_media
 
     except Exception:
 
         # Huy giao dich Database neu co loi
-        db.rollback()
+        await db.rollback()
 
         # Xoa file da luu neu Database khong luu duoc
         try:
@@ -345,8 +345,8 @@ async def upload_image(
         raise
 
 # Lay danh sach Media cua mot User (theo Site hoac tat ca Site cua User)
-def get_user_media(
-    db: Session,
+async def get_user_media(
+    db: AsyncSession,
     owner_id: int,
     skip: int = 0,
     limit: int = 20,
@@ -365,7 +365,7 @@ def get_user_media(
         .where(*conditions)
     )
 
-    total = db.scalar(count_statement) or 0
+    total = await db.scalar(count_statement) or 0
 
     # Lay danh sach anh theo trang
     statement = (
@@ -380,14 +380,14 @@ def get_user_media(
         .limit(limit)
     )
 
-    items = db.scalars(statement).all()
+    items = (await db.scalars(statement)).all()
 
     return list(items), total
 
 
 # Lay mot Media theo ID va User so huu Site
-def get_user_media_by_id(
-    db: Session,
+async def get_user_media_by_id(
+    db: AsyncSession,
     media_id: int,
     owner_id: int
 ) -> Media | None:
@@ -401,4 +401,6 @@ def get_user_media_by_id(
         )
     )
 
-    return db.scalar(statement)
+    return await db.scalar(statement)
+
+

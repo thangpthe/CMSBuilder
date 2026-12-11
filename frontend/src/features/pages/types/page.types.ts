@@ -15,6 +15,7 @@ export interface PageAuthor {
 
 export interface Page {
   id: string;
+  siteId?: string;
   title: string; // max 150 chars
   slug: string; // unique, e.g. "giai-phap-chuyen-doi-so" ("" or "/" for home page)
   description: string;
@@ -33,6 +34,7 @@ export interface PageStats {
 }
 
 export interface PageFilterParams {
+  siteId?: string;
   search?: string;
   status?: PageStatusFilter;
   sort?: PageSort;
@@ -62,6 +64,7 @@ export interface ApiResponse<T> {
 export type PageListResponse = ApiResponse<PageListData>;
 
 export interface CreatePageRequest {
+  siteId?: string;
   title: string;
   slug: string;
   description: string;

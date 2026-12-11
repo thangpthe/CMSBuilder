@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 
 from fastapi import (
     APIRouter,
@@ -8,7 +8,7 @@ from fastapi import (
     status
 )
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
 from app.db.session import get_db
@@ -96,16 +96,16 @@ def serialize_block(
     response_model=PageBlockResponse,
     status_code=status.HTTP_201_CREATED
 )
-def create_block_api(
+async def create_block_api(
     page_id: int,
     request: Request,
     block_data: BlockCreateRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     try:
-        block, media = create_block(
+        block, media = await create_block(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -146,15 +146,15 @@ def create_block_api(
     "/{page_id}/blocks",
     response_model=list[PageBlockResponse]
 )
-def list_page_blocks_api(
+async def list_page_blocks_api(
     page_id: int,
     request: Request,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     try:
-        blocks = get_page_blocks(
+        blocks = await get_page_blocks(
             db=db,
             page_id=page_id,
             owner_id=current_user.id
@@ -173,16 +173,16 @@ def list_page_blocks_api(
     "/{page_id}/blocks/reorder",
     response_model=BlockReorderResponse
 )
-def reorder_blocks_api(
+async def reorder_blocks_api(
     page_id: int,
     request: Request,
     payload: BlockReorderRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     try:
-        blocks = reorder_blocks(
+        blocks = await reorder_blocks(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -190,7 +190,7 @@ def reorder_blocks_api(
         )
         return BlockReorderResponse(
             success=True,
-            message="Cập nhật thứ tự thành công",
+            message="Cáº­p nháº­t thá»© tá»± thÃ nh cÃ´ng",
             blocks=[serialize_block(request, block) for block in blocks]
         )
 
@@ -206,17 +206,17 @@ def reorder_blocks_api(
     "/{page_id}/blocks/sync",
     response_model=BulkSyncBlocksResponse
 )
-def bulk_sync_blocks_api(
+async def bulk_sync_blocks_api(
     page_id: int,
     request: Request,
     payload: BulkSyncBlocksRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     try:
         block_items = [item.model_dump() for item in payload.blocks]
-        synced_blocks = bulk_sync_blocks(
+        synced_blocks = await bulk_sync_blocks(
             db=db,
             page_id=page_id,
             owner_id=current_user.id,
@@ -224,7 +224,7 @@ def bulk_sync_blocks_api(
         )
         return BulkSyncBlocksResponse(
             success=True,
-            message="Đồng bộ khối nội dung thành công",
+            message="Äá»“ng bá»™ khá»‘i ná»™i dung thÃ nh cÃ´ng",
             blocks=[serialize_block(request, block) for block in synced_blocks]
         )
 
@@ -258,19 +258,19 @@ def bulk_sync_blocks_api(
     "/{page_id}/blocks/{block_id}",
     response_model=PageBlockResponse
 )
-def update_block_api(
+async def update_block_api(
     page_id: int,
     block_id: int,
     request: Request,
     block_data: BlockUpdateRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     fields_set = block_data.model_fields_set
 
     try:
-        block = update_block(
+        block = await update_block(
             db=db,
             page_id=page_id,
             block_id=block_id,
@@ -308,15 +308,15 @@ def update_block_api(
     "/{page_id}/blocks/{block_id}",
     response_model=ActionSuccessResponse
 )
-def delete_block_api(
+async def delete_block_api(
     page_id: int,
     block_id: int,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
 
     try:
-        delete_block(
+        await delete_block(
             db=db,
             page_id=page_id,
             block_id=block_id,
@@ -324,7 +324,7 @@ def delete_block_api(
         )
         return ActionSuccessResponse(
             success=True,
-            message="Đã xóa khối thành công"
+            message="ÄÃ£ xÃ³a khá»‘i thÃ nh cÃ´ng"
         )
 
     except (PageNotFoundError, BlockNotFoundError) as error:
@@ -332,3 +332,5 @@ def delete_block_api(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(error)
         )
+
+

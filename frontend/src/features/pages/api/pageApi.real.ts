@@ -46,6 +46,7 @@ const API_BASE_URL = (
 
 interface BackendPage {
   id: number | string;
+  site_id?: number;
   owner_id?: number;
   title: string;
   description?: string | null;
@@ -67,6 +68,7 @@ function mapBackendPage(bp: BackendPage): Page {
   const status: PageStatus = bp.status === 'published' ? 'published' : 'draft';
   return {
     id: String(bp.id),
+    siteId: bp.site_id != null ? String(bp.site_id) : undefined,
     title: bp.title,
     slug: bp.slug ?? '',
     description: bp.description ?? '',
@@ -161,7 +163,11 @@ function sortPages(pages: Page[], sort: PageSort = 'newest'): Page[] {
 
 export const pageRealApi: IPageApi = {
   async getPages(params: PageFilterParams = {}): Promise<PageListResponse> {
-    const raw = await request<BackendPageListResponse>('/api/pages?skip=0&limit=100');
+    const qs = new URLSearchParams({ skip: '0', limit: '100' });
+    if (params.siteId) {
+      qs.set('site_id', params.siteId);
+    }
+    const raw = await request<BackendPageListResponse>(`/api/pages?${qs.toString()}`);
     const allPages = (raw.items ?? []).map(mapBackendPage);
 
     const stats = {
@@ -214,6 +220,7 @@ export const pageRealApi: IPageApi = {
     let created = await request<BackendPage>('/api/pages', {
       method: 'POST',
       body: JSON.stringify({
+        ...(data.siteId ? { site_id: Number(data.siteId) } : {}),
         title: data.title,
         description: data.description,
         ...(cleanSlug ? { slug: cleanSlug } : {}),
@@ -262,9 +269,10 @@ export const pageRealApi: IPageApi = {
       };
     }
 
+    const { siteId: _siteId, ...updatePayload } = data;
     const updated = await request<BackendPage>(`/api/pages/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify(data),
+      body: JSON.stringify(updatePayload),
     });
     return {
       success: true,

@@ -60,6 +60,9 @@ wheels/
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+backups/
+docs/
 
 # ==================================================
 # UPLOADS / GENERATED FILES
@@ -115,3 +118,4 @@ Desktop.ini
 *.swp
 *.swo
 *~
+

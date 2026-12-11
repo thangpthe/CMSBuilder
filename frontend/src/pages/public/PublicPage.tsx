@@ -36,6 +36,7 @@ import './PublicPage.css';
 type NotFoundReason = 'draft' | 'not_found' | null;
 
 interface RouteInfo {
+  siteSlug: string | null;
   slug: string | null;
   forcedStatus: string | null;
   isPreview: boolean;
@@ -55,6 +56,8 @@ interface PublicBlock {
 
 export interface PublicPageSummary {
   id: number;
+  site_id?: number | null;
+  site_slug?: string | null;
   owner_id?: number | null;
   title: string;
   description: string | null;
@@ -67,6 +70,8 @@ export interface PublicPageSummary {
 
 interface PublicPageApiResponse {
   id: number;
+  site_id?: number | null;
+  site_slug?: string | null;
   owner_id?: number | null;
   title: string;
   description: string | null;
@@ -134,24 +139,45 @@ function normalizeSlug(slug: string): string {
 
 function getRouteInfo(): RouteInfo {
   if (typeof window === 'undefined') {
-    return { slug: null, forcedStatus: null, isPreview: false, previewPageId: null };
+    return { siteSlug: null, slug: null, forcedStatus: null, isPreview: false, previewPageId: null };
   }
   const params = new URLSearchParams(window.location.search);
+  const querySiteSlug = params.get('site_slug');
   const querySlug = params.get('slug');
   const forcedStatus = params.get('status');
   const previewParam = params.get('preview');
   const isPreview = previewParam === '1' || previewParam === 'true';
   const rawPageId = params.get('pageId');
   const previewPageId = rawPageId && rawPageId.trim() !== '' ? rawPageId.trim() : null;
+  const resolvedQuerySiteSlug =
+    querySiteSlug && querySiteSlug.trim() !== '' ? normalizeSlug(querySiteSlug) : null;
 
   if (querySlug !== null && querySlug.trim() !== '') {
-    return { slug: normalizeSlug(querySlug), forcedStatus, isPreview, previewPageId };
+    return {
+      siteSlug: resolvedQuerySiteSlug,
+      slug: normalizeSlug(querySlug),
+      forcedStatus,
+      isPreview,
+      previewPageId,
+    };
   }
 
   const pathname = window.location.pathname || '';
+  const siteMatch = pathname.match(/^\/s\/([^/]+)(?:\/(.+))?$/i);
+  if (siteMatch && siteMatch[1]) {
+    return {
+      siteSlug: normalizeSlug(decodeURIComponent(siteMatch[1])),
+      slug: siteMatch[2] ? normalizeSlug(decodeURIComponent(siteMatch[2])) : null,
+      forcedStatus,
+      isPreview,
+      previewPageId,
+    };
+  }
+
   const match = pathname.match(/^\/(?:p|public)\/(.+)$/i);
   if (match && match[1]) {
     return {
+      siteSlug: resolvedQuerySiteSlug,
       slug: normalizeSlug(decodeURIComponent(match[1])),
       forcedStatus,
       isPreview,
@@ -159,7 +185,7 @@ function getRouteInfo(): RouteInfo {
     };
   }
 
-  return { slug: null, forcedStatus, isPreview, previewPageId };
+  return { siteSlug: resolvedQuerySiteSlug, slug: null, forcedStatus, isPreview, previewPageId };
 }
 
 function formatVietnameseDate(iso?: string | null): string {
@@ -198,11 +224,12 @@ function toYouTubeEmbedUrl(rawUrl: string): string | null {
 export default function PublicPage() {
   const navigate = useNavigate();
   const { isAuthenticated, user } = useAuth();
-  const [{ slug, forcedStatus, isPreview, previewPageId }, setRouteInfo] = useState<RouteInfo>(() =>
+  const [{ siteSlug, slug, forcedStatus, isPreview, previewPageId }, setRouteInfo] = useState<RouteInfo>(() =>
     getRouteInfo()
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [resolvedPage, setResolvedPage] = useState<Page | null>(null);
+  const [resolvedSiteSlug, setResolvedSiteSlug] = useState<string | null>(null);
   const [pageOwnerId, setPageOwnerId] = useState<number | null>(null);
   const [realBlocks, setRealBlocks] = useState<PublicBlock[]>([]);
   const [notFoundReason, setNotFoundReason] = useState<NotFoundReason>(null);
@@ -297,16 +324,18 @@ export default function PublicPage() {
       // Real Backend Mode: fetch owner preview (when authenticated) or published pages across all users
       if (!USE_MOCK) {
         try {
-          const fetchPublicPagesList = async (): Promise<PublicPageSummary[]> => {
+          const fetchPublicPagesList = async (scopedSiteSlug?: string | null): Promise<PublicPageSummary[]> => {
             try {
-              const listRes = await fetch(`${API_BASE_URL}/api/public/pages?limit=50`, {
+              const qs = new URLSearchParams({ limit: '50' });
+              if (scopedSiteSlug) qs.set('site_slug', scopedSiteSlug);
+              const listRes = await fetch(`${API_BASE_URL}/api/public/pages?${qs.toString()}`, {
                 method: 'GET',
                 headers: { Accept: 'application/json' },
               });
               if (listRes.ok) {
                 const listData = await listRes.json();
                 const items = (listData.items || []) as PublicPageSummary[];
-                if (active) {
+                if (active && !scopedSiteSlug) {
                   setAllPublishedPages(items);
                 }
                 return items;
@@ -389,32 +418,40 @@ export default function PublicPage() {
             return;
           }
 
-          const pagesList = await fetchPublicPagesList();
+          const [allPagesList, scopedPagesList] = await Promise.all([
+            fetchPublicPagesList(),
+            siteSlug ? fetchPublicPagesList(siteSlug) : Promise.resolve<PublicPageSummary[]>([]),
+          ]);
           if (!active) return;
 
-          // Determine target slug: query slug or first available published page
-          const targetSlug = slug || (pagesList.length > 0 ? normalizeSlug(pagesList[0].slug) : null);
+          const candidateList = siteSlug ? scopedPagesList : allPagesList;
+          // Determine target slug: explicit slug or first available published page (within site if siteSlug is set)
+          const targetSlug =
+            slug || (candidateList.length > 0 ? normalizeSlug(candidateList[0].slug) : null);
 
           if (!targetSlug) {
             setResolvedPage(null);
+            setResolvedSiteSlug(null);
             setPageOwnerId(null);
             setNotFoundReason('not_found');
             setLoading(false);
             return;
           }
 
-          const response = await fetch(
-            `${API_BASE_URL}/api/public/pages/${encodeURIComponent(targetSlug)}`,
-            {
-              method: 'GET',
-              headers: { Accept: 'application/json' },
-            }
-          );
+          const endpoint = siteSlug
+            ? `${API_BASE_URL}/api/public/sites/${encodeURIComponent(siteSlug)}/pages/${encodeURIComponent(targetSlug)}`
+            : `${API_BASE_URL}/api/public/pages/${encodeURIComponent(targetSlug)}`;
+
+          const response = await fetch(endpoint, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          });
 
           if (!active) return;
 
           if (response.status === 404) {
             setResolvedPage(null);
+            setResolvedSiteSlug(null);
             setPageOwnerId(null);
             setNotFoundReason('not_found');
             setLoading(false);
@@ -447,6 +484,7 @@ export default function PublicPage() {
             : [];
 
           setResolvedPage(mappedPage);
+          setResolvedSiteSlug(data.site_slug ?? siteSlug ?? null);
           setPageOwnerId(data.owner_id ?? null);
           setRealBlocks(sortedBlocks);
           setNotFoundReason(null);
@@ -521,7 +559,7 @@ export default function PublicPage() {
     return () => {
       active = false;
     };
-  }, [slug, forcedStatus, isPreview, previewPageId]);
+  }, [siteSlug, slug, forcedStatus, isPreview, previewPageId]);
 
   const article = resolvedPage || DEFAULT_SAMPLE_ARTICLE;
   const isDraftPreview = Boolean(isPreview && resolvedPage && resolvedPage.status !== 'published');
@@ -558,18 +596,25 @@ export default function PublicPage() {
       return `${origin}/p${slugPart}?${params.toString()}`;
     }
     const clean = article.slug && article.slug !== '/' ? normalizeSlug(article.slug) : '';
+    const activeSiteSlug = siteSlug || resolvedSiteSlug;
+    if (clean && activeSiteSlug) {
+      return `${origin}/s/${normalizeSlug(activeSiteSlug)}/${clean}`;
+    }
     if (clean) {
       return `${origin}/p/${clean}`;
     }
     return `${origin}/p/gioi-thieu-san-pham-sprint-1`;
-  }, [article.id, article.slug, isDraftPreview]);
+  }, [article.id, article.slug, isDraftPreview, siteSlug, resolvedSiteSlug]);
 
   // Smooth client-side navigation between published pages
-  const handleNavigateSlug = (newSlug: string) => {
+  const handleNavigateSlug = (newSlug: string, newSiteSlug?: string | null) => {
     const clean = normalizeSlug(newSlug);
-    const nextPath = clean ? `/p/${clean}` : '/p';
+    const cleanSite = newSiteSlug ? normalizeSlug(newSiteSlug) : null;
+    const nextPath =
+      clean && cleanSite ? `/s/${cleanSite}/${clean}` : clean ? `/p/${clean}` : '/p';
     window.history.pushState(null, '', nextPath);
     setRouteInfo({
+      siteSlug: cleanSite,
       slug: clean || null,
       forcedStatus: null,
       isPreview: false,
@@ -640,7 +685,13 @@ export default function PublicPage() {
   };
 
   const handleGoDefaultPublic = () => {
-    setRouteInfo({ slug: null, forcedStatus: null, isPreview: false, previewPageId: null });
+    setRouteInfo({
+      siteSlug: null,
+      slug: null,
+      forcedStatus: null,
+      isPreview: false,
+      previewPageId: null,
+    });
     navigate('/p');
   };
 
@@ -1334,17 +1385,22 @@ export default function PublicPage() {
             {filteredSectionPages.length > 0 ? (
               <div className="pub-other-pages__grid">
                 {filteredSectionPages.map((p) => {
-                  const isCurrent = !isDraftPreview && normalizeSlug(p.slug) === normalizeSlug(article.slug);
+                  const isCurrent =
+                    !isDraftPreview &&
+                    normalizeSlug(p.slug) === normalizeSlug(article.slug) &&
+                    (!p.site_slug ||
+                      !(siteSlug || resolvedSiteSlug) ||
+                      normalizeSlug(p.site_slug) === normalizeSlug(siteSlug || resolvedSiteSlug || ''));
                   return (
                     <div
                       key={p.id}
                       className={`pub-page-card ${isCurrent ? 'pub-page-card--current' : ''}`}
-                      onClick={() => handleNavigateSlug(p.slug)}
+                      onClick={() => handleNavigateSlug(p.slug, p.site_slug)}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
-                          handleNavigateSlug(p.slug);
+                          handleNavigateSlug(p.slug, p.site_slug);
                         }
                       }}
                     >
@@ -1459,12 +1515,17 @@ export default function PublicPage() {
             <div className="pub-drawer__list">
               {filteredDrawerPages.length > 0 ? (
                 filteredDrawerPages.map((item) => {
-                  const isCurrent = !isDraftPreview && normalizeSlug(item.slug) === normalizeSlug(article.slug);
+                  const isCurrent =
+                    !isDraftPreview &&
+                    normalizeSlug(item.slug) === normalizeSlug(article.slug) &&
+                    (!item.site_slug ||
+                      !(siteSlug || resolvedSiteSlug) ||
+                      normalizeSlug(item.site_slug) === normalizeSlug(siteSlug || resolvedSiteSlug || ''));
                   return (
                     <div
                       key={item.id}
                       className={`pub-drawer__item ${isCurrent ? 'pub-drawer__item--active' : ''}`}
-                      onClick={() => handleNavigateSlug(item.slug)}
+                      onClick={() => handleNavigateSlug(item.slug, item.site_slug)}
                     >
                       <div className="pub-page-card__badges">
                         <span className="pub-page-card__status">

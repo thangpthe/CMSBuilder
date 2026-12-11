@@ -1,12 +1,14 @@
-from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 import re
 import unicodedata
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.content_block import ContentBlock
 from app.models.page import Page
+from app.models.page_version import PageVersion
 from app.models.site import Site
 from app.services.audit_log_service import record_audit_log
 from app.services.page_version_service import create_page_version
@@ -24,18 +26,18 @@ class SlugConflictError(Exception):
 
 
 # Tao Page moi
-def create_page(
-    db: Session,
+async def create_page(
+    db: AsyncSession,
     owner_id: int,
     title: str,
     description: str | None = None,
     slug: str | None = None,
     site_id: int | None = None,
 ) -> Page:
-    site = resolve_owned_site(db, owner_id, site_id)
+    site = await resolve_owned_site(db, owner_id, site_id)
 
     if slug:
-        existing_page_id = db.scalar(
+        existing_page_id = await db.scalar(
             select(Page.id).where(
                 Page.site_id == site.id,
                 Page.slug == slug,
@@ -56,11 +58,11 @@ def create_page(
 
     try:
         db.add(new_page)
-        db.flush()
-        db.refresh(new_page)
+        await db.flush()
+        await db.refresh(new_page)
 
-        create_page_version(db, page=new_page, created_by=owner_id)
-        record_audit_log(
+        await create_page_version(db, page=new_page, created_by=owner_id)
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=site.id,
@@ -73,21 +75,21 @@ def create_page(
                 "status": new_page.status,
             },
         )
-        db.commit()
-        return db.scalar(
+        await db.commit()
+        return await db.scalar(
             select(Page)
             .options(selectinload(Page.site))
             .where(Page.id == new_page.id)
         ) or new_page
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Lay danh sach Page cua User (theo Site hoac tat ca Site cua User)
-def get_user_pages(
-    db: Session,
+async def get_user_pages(
+    db: AsyncSession,
     owner_id: int,
     skip: int = 0,
     limit: int = 20,
@@ -103,7 +105,7 @@ def get_user_pages(
         .join(Site, Site.id == Page.site_id)
         .where(*conditions)
     )
-    total = db.scalar(count_statement) or 0
+    total = await db.scalar(count_statement) or 0
 
     statement = (
         select(Page)
@@ -118,13 +120,13 @@ def get_user_pages(
         .limit(limit)
     )
 
-    items = db.scalars(statement).all()
+    items = (await db.scalars(statement)).all()
     return list(items), total
 
 
 # Lay Page kem ContentBlock va Media lien quan
-def get_user_page_by_id(
-    db: Session,
+async def get_user_page_by_id(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> Page | None:
@@ -140,12 +142,12 @@ def get_user_page_by_id(
             Site.owner_id == owner_id,
         )
     )
-    return db.scalar(statement)
+    return await db.scalar(statement)
 
 
 # Tao Slug duy nhat trong pham vi Site tu tieu de Page
-def generate_unique_slug(
-    db: Session,
+async def generate_unique_slug(
+    db: AsyncSession,
     site_id: int,
     title: str,
 ) -> str:
@@ -163,7 +165,7 @@ def generate_unique_slug(
     counter = 2
 
     while (
-        db.scalar(
+        await db.scalar(
             select(Page.id).where(
                 Page.site_id == site_id,
                 Page.slug == slug,
@@ -178,8 +180,8 @@ def generate_unique_slug(
 
 
 # Cap nhat Page thuoc User
-def update_page(
-    db: Session,
+async def update_page(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
     title: str | None = None,
@@ -198,7 +200,7 @@ def update_page(
             Site.owner_id == owner_id,
         )
     )
-    page = db.scalar(statement)
+    page = await db.scalar(statement)
 
     if page is None:
         raise PageNotFoundError("Khong tim thay Page.")
@@ -217,7 +219,7 @@ def update_page(
 
     if slug_provided:
         if slug:
-            existing_page_id = db.scalar(
+            existing_page_id = await db.scalar(
                 select(Page.id).where(
                     Page.site_id == page.site_id,
                     Page.slug == slug,
@@ -235,7 +237,7 @@ def update_page(
     if status is not None:
         if status == "published":
             if not page.slug:
-                page.slug = generate_unique_slug(db, page.site_id, page.title)
+                page.slug = await generate_unique_slug(db, page.site_id, page.title)
             page.status = "published"
             if page.published_at is None:
                 page.published_at = datetime.now(timezone.utc)
@@ -244,8 +246,8 @@ def update_page(
             page.published_at = None
 
     try:
-        db.flush()
-        record_audit_log(
+        await db.flush()
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=page.site_id,
@@ -259,18 +261,18 @@ def update_page(
                 "status": page.status,
             },
         )
-        db.commit()
-        db.refresh(page)
+        await db.commit()
+        await db.refresh(page)
         return page
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Xoa Page thuoc User (tu dong cascade xoa ContentBlock va PageVersion)
-def delete_page(
-    db: Session,
+async def delete_page(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> None:
@@ -282,13 +284,13 @@ def delete_page(
             Site.owner_id == owner_id,
         )
     )
-    page = db.scalar(statement)
+    page = await db.scalar(statement)
 
     if page is None:
         raise PageNotFoundError("Khong tim thay Page.")
 
     try:
-        record_audit_log(
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=page.site_id,
@@ -297,17 +299,28 @@ def delete_page(
             entity_id=page.id,
             old_values={"title": page.title, "slug": page.slug, "status": page.status},
         )
-        db.delete(page)
-        db.commit()
+        # Clear self-referential restore_of_version_id before deleting page_versions
+        # so composite FK ON DELETE SET NULL does not attempt to nullify NOT NULL page_id
+        await db.execute(
+            update(PageVersion)
+            .where(
+                PageVersion.page_id == page.id,
+                PageVersion.restore_of_version_id.is_not(None),
+            )
+            .values(restore_of_version_id=None)
+        )
+        await db.flush()
+        await db.delete(page)
+        await db.commit()
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Publish Page va tao immutable PageVersion moi
-def publish_page(
-    db: Session,
+async def publish_page(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> Page:
@@ -320,7 +333,7 @@ def publish_page(
             Site.owner_id == owner_id,
         )
     )
-    page = db.scalar(statement)
+    page = await db.scalar(statement)
 
     if page is None:
         raise PageNotFoundError("Khong tim thay Page.")
@@ -328,16 +341,16 @@ def publish_page(
     old_status = page.status
 
     if not page.slug:
-        page.slug = generate_unique_slug(db, page.site_id, page.title)
+        page.slug = await generate_unique_slug(db, page.site_id, page.title)
 
     page.status = "published"
     if page.published_at is None:
         page.published_at = datetime.now(timezone.utc)
 
     try:
-        db.flush()
-        version = create_page_version(db, page=page, created_by=owner_id)
-        record_audit_log(
+        await db.flush()
+        version = await create_page_version(db, page=page, created_by=owner_id)
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=page.site_id,
@@ -351,18 +364,18 @@ def publish_page(
                 "version_number": version.version_number,
             },
         )
-        db.commit()
-        db.refresh(page)
+        await db.commit()
+        await db.refresh(page)
         return page
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
 # Unpublish Page
-def unpublish_page(
-    db: Session,
+async def unpublish_page(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> Page:
@@ -375,7 +388,7 @@ def unpublish_page(
             Site.owner_id == owner_id,
         )
     )
-    page = db.scalar(statement)
+    page = await db.scalar(statement)
 
     if page is None:
         raise PageNotFoundError("Khong tim thay Page.")
@@ -385,8 +398,8 @@ def unpublish_page(
     page.published_at = None
 
     try:
-        db.flush()
-        record_audit_log(
+        await db.flush()
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=page.site_id,
@@ -396,21 +409,21 @@ def unpublish_page(
             old_values={"status": old_status},
             new_values={"status": page.status},
         )
-        db.commit()
-        db.refresh(page)
+        await db.commit()
+        await db.refresh(page)
         return page
 
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
-# Lay Page da Publish theo Slug (ho tro loc theo site_slug hoac custom domain)
-def get_published_page_by_slug(
-    db: Session,
+# Lay Page da Publish theo Slug (ho tro loc theo site_slug hoac verified Host domain)
+async def get_published_page_by_slug(
+    db: AsyncSession,
     slug: str,
     site_slug: str | None = None,
-    domain: str | None = None,
+    host_domain: str | None = None,
 ) -> Page | None:
     clean_slug = slug.strip().strip("/").lower()
 
@@ -421,8 +434,23 @@ def get_published_page_by_slug(
         conditions.append(Page.id == int(clean_slug))
 
     site_filters = [Site.status == "active"]
-    if domain:
-        site_filters.append(func.lower(Site.domain) == domain.strip().lower())
+
+    # If request arrives on a custom domain matching an active Site, bind strictly to that Site
+    if host_domain:
+        clean_host = host_domain.strip().lower().rstrip(".")
+        matched_site = await db.scalar(
+            select(Site).where(
+                func.lower(Site.domain) == clean_host,
+                Site.status == "active",
+            )
+        )
+        if matched_site is not None:
+            if site_slug and matched_site.slug.lower() != site_slug.strip().lower():
+                # Prevent accessing a different site_slug while spoofing or mismatching Host
+                return None
+            site_filters.append(Site.id == matched_site.id)
+        elif site_slug:
+            site_filters.append(func.lower(Site.slug) == site_slug.strip().lower())
     elif site_slug:
         site_filters.append(func.lower(Site.slug) == site_slug.strip().lower())
 
@@ -441,15 +469,16 @@ def get_published_page_by_slug(
         .order_by(Page.published_at.desc().nullslast(), Page.id.desc())
     )
 
-    return db.scalar(statement)
+    return await db.scalar(statement)
 
 
 # Lay tat ca cac Page da Publish tu cac Site dang active
-def get_all_published_pages(
-    db: Session,
+async def get_all_published_pages(
+    db: AsyncSession,
     skip: int = 0,
     limit: int = 50,
     site_id: int | None = None,
+    site_slug: str | None = None,
 ) -> tuple[list[Page], int]:
     filters = [
         Page.status == "published",
@@ -457,6 +486,8 @@ def get_all_published_pages(
     ]
     if site_id is not None:
         filters.append(Page.site_id == site_id)
+    if site_slug:
+        filters.append(func.lower(Site.slug) == site_slug.strip().lower())
 
     count_statement = (
         select(func.count())
@@ -464,7 +495,7 @@ def get_all_published_pages(
         .join(Site, Site.id == Page.site_id)
         .where(*filters)
     )
-    total = db.scalar(count_statement) or 0
+    total = await db.scalar(count_statement) or 0
 
     statement = (
         select(Page)
@@ -483,5 +514,7 @@ def get_all_published_pages(
         .limit(limit)
     )
 
-    items = list(db.scalars(statement).all())
+    items = list((await db.scalars(statement)).all())
     return items, total
+
+

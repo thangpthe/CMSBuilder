@@ -1,8 +1,8 @@
-from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.content_block import ContentBlock
 from app.models.media import Media
@@ -21,14 +21,14 @@ class PageVersionMediaMissingError(Exception):
     pass
 
 
-def build_page_snapshot(db: Session, page: Page) -> tuple[dict[str, Any], list[int]]:
+async def build_page_snapshot(db: AsyncSession, page: Page) -> tuple[dict[str, Any], list[int]]:
     """Build an immutable JSONB snapshot of a page and its ordered blocks."""
     blocks = list(
-        db.scalars(
+        (await db.scalars(
             select(ContentBlock)
             .where(ContentBlock.page_id == page.id)
             .order_by(ContentBlock.order_index.asc(), ContentBlock.id.asc())
-        ).all()
+        )).all()
     )
 
     block_dicts: list[dict[str, Any]] = []
@@ -59,20 +59,20 @@ def build_page_snapshot(db: Session, page: Page) -> tuple[dict[str, Any], list[i
     return snapshot, media_ids
 
 
-def create_page_version(
-    db: Session,
+async def create_page_version(
+    db: AsyncSession,
     page: Page,
     created_by: int | None,
     restore_of_version_id: int | None = None,
 ) -> PageVersion:
     """Create the next immutable numbered version for a Page and register its media refs."""
-    max_ver = db.scalar(
+    max_ver = await db.scalar(
         select(func.max(PageVersion.version_number)).where(
             PageVersion.page_id == page.id
         )
     )
     next_version = (max_ver or 0) + 1
-    snapshot, media_ids = build_page_snapshot(db, page)
+    snapshot, media_ids = await build_page_snapshot(db, page)
 
     version = PageVersion(
         page_id=page.id,
@@ -87,7 +87,7 @@ def create_page_version(
         restore_of_version_id=restore_of_version_id,
     )
     db.add(version)
-    db.flush()
+    await db.flush()
 
     for mid in media_ids:
         db.add(
@@ -101,13 +101,13 @@ def create_page_version(
     return version
 
 
-def get_page_versions(
-    db: Session,
+async def get_page_versions(
+    db: AsyncSession,
     page_id: int,
     owner_id: int,
 ) -> list[PageVersion] | None:
     """Return all versions for a page owned by owner_id, or None if page not found/unauthorized."""
-    page = db.scalar(
+    page = await db.scalar(
         select(Page)
         .join(Site, Site.id == Page.site_id)
         .where(Page.id == page_id, Site.owner_id == owner_id)
@@ -116,22 +116,22 @@ def get_page_versions(
         return None
 
     return list(
-        db.scalars(
+        (await db.scalars(
             select(PageVersion)
             .where(PageVersion.page_id == page.id)
             .order_by(PageVersion.version_number.desc())
-        ).all()
+        )).all()
     )
 
 
-def restore_page_version(
-    db: Session,
+async def restore_page_version(
+    db: AsyncSession,
     page_id: int,
     version_id: int,
     owner_id: int,
 ) -> Page:
     """Restore a historical PageVersion by applying its snapshot and creating a new version."""
-    page = db.scalar(
+    page = await db.scalar(
         select(Page)
         .join(Site, Site.id == Page.site_id)
         .where(Page.id == page_id, Site.owner_id == owner_id)
@@ -139,7 +139,7 @@ def restore_page_version(
     if page is None:
         raise PageVersionNotFoundError("Khong tim thay Page.")
 
-    target_version = db.scalar(
+    target_version = await db.scalar(
         select(PageVersion).where(
             PageVersion.id == version_id,
             PageVersion.page_id == page.id,
@@ -159,12 +159,12 @@ def restore_page_version(
     }
     if referenced_media_ids:
         existing_media_ids = set(
-            db.scalars(
+            (await db.scalars(
                 select(Media.id).where(
                     Media.id.in_(referenced_media_ids),
                     Media.site_id == page.site_id,
                 )
-            ).all()
+            )).all()
         )
         missing = referenced_media_ids - existing_media_ids
         if missing:
@@ -184,7 +184,7 @@ def restore_page_version(
 
         # Keep slug unique within site if target slug is set
         if target_version.slug:
-            conflict = db.scalar(
+            conflict = await db.scalar(
                 select(Page.id).where(
                     Page.site_id == page.site_id,
                     Page.slug == target_version.slug,
@@ -206,11 +206,13 @@ def restore_page_version(
 
         # Replace current content_blocks with snapshot blocks
         existing_blocks = list(
-            db.scalars(select(ContentBlock).where(ContentBlock.page_id == page.id)).all()
+            (await db.scalars(
+                select(ContentBlock).where(ContentBlock.page_id == page.id)
+            )).all()
         )
         for eb in existing_blocks:
-            db.delete(eb)
-        db.flush()
+            await db.delete(eb)
+        await db.flush()
 
         for idx, b in enumerate(blocks_data):
             if not isinstance(b, dict):
@@ -230,17 +232,17 @@ def restore_page_version(
                     order_index=b.get("order_index", idx),
                 )
             )
-        db.flush()
+        await db.flush()
 
         # Restoring creates a new immutable version (never mutates historical versions)
-        new_version = create_page_version(
+        new_version = await create_page_version(
             db,
             page=page,
             created_by=owner_id,
             restore_of_version_id=target_version.id,
         )
 
-        record_audit_log(
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=page.site_id,
@@ -255,9 +257,11 @@ def restore_page_version(
                 "status": page.status,
             },
         )
-        db.commit()
-        db.refresh(page)
+        await db.commit()
+        await db.refresh(page)
         return page
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
+
+

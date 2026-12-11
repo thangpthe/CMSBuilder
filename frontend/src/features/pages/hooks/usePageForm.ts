@@ -23,6 +23,7 @@ export type PageFormErrors = Partial<Record<keyof PageFormValues | 'form', strin
 
 export interface UsePageFormOptions {
   mode: PageFormMode;
+  siteId?: string;
   initialData?: Page | null;
   /** Gọi khi submit thành công (dữ liệu trang + thông báo từ API). */
   onSuccess?: (page: Page, message: string) => void;
@@ -80,7 +81,7 @@ function getErrorMessage(err: unknown): string {
   return 'Đã xảy ra lỗi. Vui lòng thử lại.';
 }
 
-export function usePageForm({ mode, initialData, onSuccess }: UsePageFormOptions) {
+export function usePageForm({ mode, siteId, initialData, onSuccess }: UsePageFormOptions) {
   const [values, setValues] = useState<PageFormValues>(() => toValues(initialData));
   const [errors, setErrors] = useState<PageFormErrors>({});
   const [touched, setTouched] = useState<Partial<Record<keyof PageFormValues, boolean>>>({});
@@ -164,6 +165,7 @@ export function usePageForm({ mode, initialData, onSuccess }: UsePageFormOptions
     }
 
     const payload: CreatePageRequest = {
+      ...(siteId ? { siteId } : {}),
       title: values.title.trim(),
       slug: normalizeSlugInput(values.slug),
       description: values.description.trim(),
@@ -197,7 +199,7 @@ export function usePageForm({ mode, initialData, onSuccess }: UsePageFormOptions
       setIsSubmitting(false);
       return false;
     }
-  }, [isSubmitting, values, mode, initialData, onSuccess]);
+  }, [isSubmitting, values, mode, siteId, initialData, onSuccess]);
 
   const isDirty =
     JSON.stringify(values) !== JSON.stringify(toValues(mode === 'edit' ? initialData : null));

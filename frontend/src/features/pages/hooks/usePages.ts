@@ -11,6 +11,8 @@ import type {
 } from '../types/page.types';
 
 export interface UsePagesOptions {
+  siteId?: string;
+  enabled?: boolean;
   limit?: number;
   debounceMs?: number;
 }
@@ -45,6 +47,8 @@ const EMPTY_PAGINATION = (limit: number): PaginationMeta => ({
 });
 
 export function usePages(options: UsePagesOptions = {}): UsePagesResult {
+  const siteId = options.siteId;
+  const enabled = options.enabled ?? true;
   const limit = options.limit ?? DEFAULT_PAGE_LIMIT;
   const debounceMs = options.debounceMs ?? 300;
 
@@ -70,11 +74,20 @@ export function usePages(options: UsePagesOptions = {}): UsePagesResult {
   }, [search, debounceMs]);
 
   const fetchPages = useCallback(async () => {
+    if (!enabled) {
+      setItems([]);
+      setStats(null);
+      setPagination(EMPTY_PAGINATION(limit));
+      setLoading(false);
+      setError(null);
+      return;
+    }
     const reqId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await pageApi.getPages({
+        siteId,
         search: debouncedSearch.trim() || undefined,
         status,
         sort,
@@ -94,7 +107,7 @@ export function usePages(options: UsePagesOptions = {}): UsePagesResult {
     } finally {
       if (reqId === requestIdRef.current) setLoading(false);
     }
-  }, [debouncedSearch, status, sort, page, limit]);
+  }, [siteId, enabled, debouncedSearch, status, sort, page, limit]);
 
   useEffect(() => {
     fetchPages();

@@ -59,6 +59,7 @@ const pillBtn = (bg: string, color: string): React.CSSProperties => ({
 
 export const PageCardListMobile: React.FC<PageCardListMobileProps> = ({
   pages,
+  siteSlug,
   busyIds = [],
   refreshing,
   columns = 1,
@@ -68,6 +69,7 @@ export const PageCardListMobile: React.FC<PageCardListMobileProps> = ({
   onToggleStatus,
   onCopySlug,
   onBuildContent,
+  onViewVersions,
 }) => (
   <ul
     data-testid="page-card-list"
@@ -154,7 +156,7 @@ export const PageCardListMobile: React.FC<PageCardListMobileProps> = ({
                 <FiLock size={14} color={COLORS.muted} />
               )}
               <code style={{ fontSize: '0.78125rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {displaySlug(page.slug)}
+                {displaySlug(page.slug, siteSlug)}
               </code>
             </div>
             {published ? (
@@ -252,6 +254,18 @@ export const PageCardListMobile: React.FC<PageCardListMobileProps> = ({
                 style={{ ...iconBtnStyle, color: COLORS.primary }}
               >
                 <FiLayout size={16} />
+              </button>
+            )}
+            {onViewVersions && (
+              <button
+                type="button"
+                disabled={busy}
+                title="Lịch sử phiên bản"
+                aria-label={`Lịch sử phiên bản ${page.title}`}
+                onClick={() => onViewVersions(page)}
+                style={iconBtnStyle}
+              >
+                <FiClock size={16} />
               </button>
             )}
             {published && (

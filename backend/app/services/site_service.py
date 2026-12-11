@@ -1,9 +1,10 @@
-import re
+﻿import re
 import unicodedata
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.page_version import PageVersion
 from app.models.site import Site
 from app.models.user import User
 from app.services.audit_log_service import record_audit_log
@@ -21,7 +22,7 @@ class SiteDomainConflictError(Exception):
     pass
 
 
-def _generate_unique_site_slug(db: Session, seed: str, exclude_site_id: int | None = None) -> str:
+async def _generate_unique_site_slug(db: AsyncSession, seed: str, exclude_site_id: int | None = None) -> str:
     seed = seed.replace("đ", "d").replace("Đ", "D")
     normalized = (
         unicodedata.normalize("NFKD", seed)
@@ -37,15 +38,15 @@ def _generate_unique_site_slug(db: Session, seed: str, exclude_site_id: int | No
         stmt = select(Site.id).where(Site.slug == candidate)
         if exclude_site_id is not None:
             stmt = stmt.where(Site.id != exclude_site_id)
-        if db.scalar(stmt) is None:
+        if await db.scalar(stmt) is None:
             return candidate
         candidate = f"{base_slug}-{counter}"
         counter += 1
 
 
-def get_or_create_default_site(db: Session, owner_id: int) -> Site:
+async def get_or_create_default_site(db: AsyncSession, owner_id: int) -> Site:
     """Return the owner's earliest active site (or any site), creating a default one if none exists."""
-    site = db.scalar(
+    site = await db.scalar(
         select(Site)
         .where(Site.owner_id == owner_id, Site.status == "active")
         .order_by(Site.id.asc())
@@ -53,7 +54,7 @@ def get_or_create_default_site(db: Session, owner_id: int) -> Site:
     if site is not None:
         return site
 
-    any_site = db.scalar(
+    any_site = await db.scalar(
         select(Site)
         .where(Site.owner_id == owner_id)
         .order_by(Site.id.asc())
@@ -61,9 +62,9 @@ def get_or_create_default_site(db: Session, owner_id: int) -> Site:
     if any_site is not None:
         return any_site
 
-    user = db.scalar(select(User).where(User.id == owner_id))
+    user = await db.scalar(select(User).where(User.id == owner_id))
     username = user.username if user else f"user-{owner_id}"
-    slug = _generate_unique_site_slug(db, f"{username}-{owner_id}")
+    slug = await _generate_unique_site_slug(db, f"{username}-{owner_id}")
     new_site = Site(
         owner_id=owner_id,
         name=f"{username} Site"[:255],
@@ -71,9 +72,9 @@ def get_or_create_default_site(db: Session, owner_id: int) -> Site:
         status="active",
     )
     db.add(new_site)
-    db.flush()
-    db.refresh(new_site)
-    record_audit_log(
+    await db.flush()
+    await db.refresh(new_site)
+    await record_audit_log(
         db,
         user_id=owner_id,
         site_id=new_site.id,
@@ -82,21 +83,21 @@ def get_or_create_default_site(db: Session, owner_id: int) -> Site:
         entity_id=new_site.id,
         new_values={"name": new_site.name, "slug": new_site.slug, "status": new_site.status},
     )
-    db.commit()
-    db.refresh(new_site)
+    await db.commit()
+    await db.refresh(new_site)
     return new_site
 
 
-def resolve_owned_site(
-    db: Session,
+async def resolve_owned_site(
+    db: AsyncSession,
     owner_id: int,
     site_id: int | None = None,
 ) -> Site:
     """Resolve the target Site owned by owner_id, or fall back to their default Site."""
     if site_id is None:
-        return get_or_create_default_site(db, owner_id)
+        return await get_or_create_default_site(db, owner_id)
 
-    site = db.scalar(
+    site = await db.scalar(
         select(Site).where(Site.id == site_id, Site.owner_id == owner_id)
     )
     if site is None:
@@ -104,8 +105,8 @@ def resolve_owned_site(
     return site
 
 
-def create_site(
-    db: Session,
+async def create_site(
+    db: AsyncSession,
     owner_id: int,
     name: str,
     slug: str | None = None,
@@ -113,15 +114,15 @@ def create_site(
 ) -> Site:
     cleaned_name = name.strip()
     if slug:
-        existing = db.scalar(select(Site.id).where(Site.slug == slug))
+        existing = await db.scalar(select(Site.id).where(Site.slug == slug))
         if existing is not None:
             raise SiteSlugConflictError("Slug site da ton tai.")
         resolved_slug = slug
     else:
-        resolved_slug = _generate_unique_site_slug(db, cleaned_name)
+        resolved_slug = await _generate_unique_site_slug(db, cleaned_name)
 
     if domain:
-        existing_domain = db.scalar(
+        existing_domain = await db.scalar(
             select(Site.id).where(func.lower(Site.domain) == domain.lower())
         )
         if existing_domain is not None:
@@ -137,8 +138,8 @@ def create_site(
 
     try:
         db.add(new_site)
-        db.flush()
-        record_audit_log(
+        await db.flush()
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=new_site.id,
@@ -152,22 +153,22 @@ def create_site(
                 "status": new_site.status,
             },
         )
-        db.commit()
-        db.refresh(new_site)
+        await db.commit()
+        await db.refresh(new_site)
         return new_site
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
-def get_user_sites(
-    db: Session,
+async def get_user_sites(
+    db: AsyncSession,
     owner_id: int,
     skip: int = 0,
     limit: int = 20,
 ) -> tuple[list[Site], int]:
     total = (
-        db.scalar(
+        await db.scalar(
             select(func.count())
             .select_from(Site)
             .where(Site.owner_id == owner_id)
@@ -175,25 +176,25 @@ def get_user_sites(
         or 0
     )
     items = list(
-        db.scalars(
+        (await db.scalars(
             select(Site)
             .where(Site.owner_id == owner_id)
             .order_by(Site.created_at.desc(), Site.id.desc())
             .offset(skip)
             .limit(limit)
-        ).all()
+        )).all()
     )
     return items, total
 
 
-def get_user_site_by_id(db: Session, site_id: int, owner_id: int) -> Site | None:
-    return db.scalar(
+async def get_user_site_by_id(db: AsyncSession, site_id: int, owner_id: int) -> Site | None:
+    return await db.scalar(
         select(Site).where(Site.id == site_id, Site.owner_id == owner_id)
     )
 
 
-def update_site(
-    db: Session,
+async def update_site(
+    db: AsyncSession,
     site_id: int,
     owner_id: int,
     *,
@@ -204,7 +205,7 @@ def update_site(
     slug_provided: bool = False,
     domain_provided: bool = False,
 ) -> Site:
-    site = get_user_site_by_id(db, site_id, owner_id)
+    site = await get_user_site_by_id(db, site_id, owner_id)
     if site is None:
         raise SiteNotFoundError("Khong tim thay Site.")
 
@@ -221,7 +222,7 @@ def update_site(
     if slug_provided:
         if not slug:
             raise SiteSlugConflictError("Slug site khong duoc de trong.")
-        existing = db.scalar(
+        existing = await db.scalar(
             select(Site.id).where(Site.slug == slug, Site.id != site_id)
         )
         if existing is not None:
@@ -230,7 +231,7 @@ def update_site(
 
     if domain_provided:
         if domain:
-            existing_domain = db.scalar(
+            existing_domain = await db.scalar(
                 select(Site.id).where(
                     func.lower(Site.domain) == domain.lower(),
                     Site.id != site_id,
@@ -246,7 +247,7 @@ def update_site(
         site.status = status
 
     try:
-        record_audit_log(
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=site.id,
@@ -261,21 +262,21 @@ def update_site(
                 "status": site.status,
             },
         )
-        db.commit()
-        db.refresh(site)
+        await db.commit()
+        await db.refresh(site)
         return site
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
 
 
-def delete_site(db: Session, site_id: int, owner_id: int) -> None:
-    site = get_user_site_by_id(db, site_id, owner_id)
+async def delete_site(db: AsyncSession, site_id: int, owner_id: int) -> None:
+    site = await get_user_site_by_id(db, site_id, owner_id)
     if site is None:
         raise SiteNotFoundError("Khong tim thay Site.")
 
     try:
-        record_audit_log(
+        await record_audit_log(
             db,
             user_id=owner_id,
             site_id=None,
@@ -284,8 +285,19 @@ def delete_site(db: Session, site_id: int, owner_id: int) -> None:
             entity_id=site.id,
             old_values={"name": site.name, "slug": site.slug, "status": site.status},
         )
-        db.delete(site)
-        db.commit()
+        await db.execute(
+            update(PageVersion)
+            .where(
+                PageVersion.site_id == site.id,
+                PageVersion.restore_of_version_id.is_not(None),
+            )
+            .values(restore_of_version_id=None)
+        )
+        await db.flush()
+        await db.delete(site)
+        await db.commit()
     except Exception:
-        db.rollback()
+        await db.rollback()
         raise
+
+

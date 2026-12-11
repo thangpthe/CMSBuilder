@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import (
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -20,7 +20,6 @@ from app.models.user import User
 
 password_hash = PasswordHash.recommended()
 
-# Router đăng nhập dùng hash này khi không tìm thấy tài khoản.
 DUMMY_HASH = password_hash.hash("dummy-password-not-used-by-any-account")
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -34,7 +33,6 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
         return password_hash.verify(plain_password, hashed_password)
     except Exception:
-        # Từ chối đăng nhập nếu hash đã lưu không đọc được.
         return False
 
 
@@ -54,9 +52,9 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
-def get_token_claims(
+async def get_token_claims(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -77,12 +75,11 @@ def get_token_claims(
             algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "exp", "jti"]},
         )
-        # ID người dùng trong bảng users có kiểu số nguyên.
         int(claims["sub"])
     except (InvalidTokenError, ValueError, TypeError) as error:
         raise unauthorized from error
 
-    revoked = db.scalar(
+    revoked = await db.scalar(
         text("SELECT 1 FROM revoked_tokens WHERE jti = :jti"),
         {"jti": claims["jti"]},
     )
@@ -92,11 +89,11 @@ def get_token_claims(
     return claims
 
 
-def get_current_user(
+async def get_current_user(
     claims: dict = Depends(get_token_claims),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
-    current_user = db.get(User, int(claims["sub"]))
+    current_user = await db.get(User, int(claims["sub"]))
 
     if current_user is None:
         raise HTTPException(

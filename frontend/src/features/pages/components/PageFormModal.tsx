@@ -13,6 +13,8 @@ import { COLORS } from './PageTableRow';
 export interface PageFormModalProps {
   isOpen: boolean;
   mode: 'create' | 'edit';
+  siteId?: string;
+  siteSlug?: string;
   initialData?: Page | null;
   onClose: () => void;
   onSuccess: (page: Page, message: string) => void;
@@ -209,6 +211,8 @@ function inputStyle(hasError: boolean, disabled: boolean): CSSProperties {
 export const PageFormModal: React.FC<PageFormModalProps> = ({
   isOpen,
   mode,
+  siteId,
+  siteSlug,
   initialData,
   onClose,
   onSuccess,
@@ -225,7 +229,7 @@ export const PageFormModal: React.FC<PageFormModalProps> = ({
     regenerateSlug,
     submit,
     reset,
-  } = usePageForm({ mode, initialData, onSuccess });
+  } = usePageForm({ mode, siteId, initialData, onSuccess });
 
   // Reset form mỗi khi mở modal hoặc đổi trang cần sửa.
   useEffect(() => {
@@ -353,7 +357,7 @@ export const PageFormModal: React.FC<PageFormModalProps> = ({
                 </span>
               </div>
               <div style={styles.slugWrap}>
-                <span style={styles.slugPrefix}>/p/</span>
+                <span style={styles.slugPrefix}>{siteSlug ? `/s/${siteSlug}/` : '/p/'}</span>
                 <input
                   id={ids.slug}
                   type="text"

@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fi';
 import { pageApi } from './api/pageApi';
 import { usePages } from './hooks/usePages';
+import { useSite } from '../../hooks/useSite';
 import type { Page } from './types/page.types';
 import { PageStatsCards } from './components/PageStatsCards';
 import { PageToolbar } from './components/PageToolbar';
@@ -22,6 +23,7 @@ import { PagePagination } from './components/PagePagination';
 import { COLORS, copyText, displaySlug, stripSlugPrefix } from './components/PageTableRow';
 import { PageFormModal } from './components/PageFormModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { PageVersionModal } from './components/PageVersionModal';
 
 const MOBILE_QUERY = '(max-width: 767px)';
 const CARD_VIEW_QUERY = '(max-width: 1023px)';
@@ -64,11 +66,13 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
   const navigate = useNavigate();
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const useCardView = useMediaQuery(CARD_VIEW_QUERY);
-  const list = usePages();
+  const { activeSite, loading: sitesLoading } = useSite();
+  const list = usePages({ siteId: activeSite?.id, enabled: Boolean(activeSite?.id) });
 
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
   const [editingPage, setEditingPage] = useState<Page | null>(null);
+  const [versionPage, setVersionPage] = useState<Page | null>(null);
 
   const [deletingPage, setDeletingPage] = useState<Page | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -151,7 +155,7 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
   };
 
   const handleCopySlug = async (page: Page) => {
-    const url = displaySlug(page.slug);
+    const url = displaySlug(page.slug, activeSite?.slug);
     const ok = await copyText(url);
     if (ok) showToast('info', 'Đã sao chép đường dẫn', url);
     else showToast('error', 'Lỗi sao chép', 'Không thể sao chép vào bộ nhớ tạm.');
@@ -163,10 +167,15 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
       return;
     }
     const cleanSlug = stripSlugPrefix(page.slug);
-    const basePath = cleanSlug ? `/p/${cleanSlug}` : '/p';
+    const basePath =
+      activeSite?.slug && cleanSlug
+        ? `/s/${activeSite.slug}/${cleanSlug}`
+        : cleanSlug
+          ? `/p/${cleanSlug}`
+          : '/p';
     const url =
       page.status === 'draft'
-        ? `${basePath}?preview=1&pageId=${encodeURIComponent(page.id)}`
+        ? `${cleanSlug ? `/p/${cleanSlug}` : '/p'}?preview=1&pageId=${encodeURIComponent(page.id)}`
         : basePath;
     if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -177,12 +186,14 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
   };
 
   const rowActions = {
+    siteSlug: activeSite?.slug,
     onEdit: handleOpenEdit,
     onDelete: handleOpenDelete,
     onPreview: handlePreview,
     onToggleStatus: handleToggleStatus,
     onCopySlug: handleCopySlug,
     onBuildContent: handleBuildContent,
+    onViewVersions: (page: Page) => setVersionPage(page),
   };
 
   const hasFilter = Boolean(list.search.trim()) || list.status !== 'all';
@@ -201,21 +212,38 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
       }}
     >
       {/* Header */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <h1
-          style={{
-            fontSize: 'clamp(1.375rem, 2.5vw, 1.75rem)',
-            fontWeight: 700,
-            margin: 0,
-            letterSpacing: -0.5,
-            color: COLORS.text,
-          }}
-        >
-          Danh sách trang
-        </h1>
-        <p style={{ margin: '0.25rem 0 0', color: COLORS.muted, fontSize: isMobile ? '0.8125rem' : '0.875rem' }}>
-          Quản lý, chỉnh sửa, gỡ xuất bản và chia sẻ liên kết các trang nội dung.
-        </p>
+      <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div>
+          <h1
+            style={{
+              fontSize: 'clamp(1.375rem, 2.5vw, 1.75rem)',
+              fontWeight: 700,
+              margin: 0,
+              letterSpacing: -0.5,
+              color: COLORS.text,
+            }}
+          >
+            Danh sách trang
+          </h1>
+          <p style={{ margin: '0.25rem 0 0', color: COLORS.muted, fontSize: isMobile ? '0.8125rem' : '0.875rem' }}>
+            Quản lý, chỉnh sửa, gỡ xuất bản và chia sẻ liên kết các trang nội dung.
+          </p>
+        </div>
+        {activeSite && (
+          <div
+            data-testid="active-site-banner"
+            style={{
+              fontSize: '0.8125rem',
+              padding: '0.4rem 0.75rem',
+              borderRadius: '0.625rem',
+              background: COLORS.primarySoft,
+              color: COLORS.primary,
+              fontWeight: 600,
+            }}
+          >
+            Website: {activeSite.name} (<code>/s/{activeSite.slug}</code>)
+          </div>
+        )}
       </div>
 
       {/* Summary stats */}
@@ -248,13 +276,23 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
           maxWidth: '100%',
         }}
       >
-        {showInitialLoading && <LoadingSkeleton compact={isMobile} />}
+        {!sitesLoading && !activeSite && (
+          <EmptyState
+            icon={<FiFileText size={36} color={COLORS.muted} />}
+            title="Chưa có Website nào được chọn"
+            description="Vui lòng tạo hoặc chọn một Website để bắt đầu quản lý các trang nội dung."
+            actionLabel="Đi tới Quản lý Website"
+            onAction={() => navigate('/sites')}
+          />
+        )}
 
-        {!showInitialLoading && list.error && (
+        {(sitesLoading || activeSite) && showInitialLoading && <LoadingSkeleton compact={isMobile} />}
+
+        {activeSite && !showInitialLoading && list.error && (
           <ErrorState message={list.error} onRetry={list.refetch} />
         )}
 
-        {!showInitialLoading && !list.error && list.items.length === 0 && (
+        {activeSite && !showInitialLoading && !list.error && list.items.length === 0 && (
           hasFilter ? (
             <EmptyState
               icon={<FiSearch size={36} color={COLORS.muted} />}
@@ -277,7 +315,7 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
           )
         )}
 
-        {!showInitialLoading && !list.error && list.items.length > 0 && (
+        {activeSite && !showInitialLoading && !list.error && list.items.length > 0 && (
           <>
             {list.loading && <InlineRefreshBar />}
             {useCardView ? (
@@ -312,12 +350,24 @@ export const PageManagementView: React.FC<PageManagementViewProps> = ({ onPrevie
       <PageFormModal
         isOpen={formOpen}
         mode={formMode}
+        siteId={activeSite?.id}
+        siteSlug={activeSite?.slug}
         initialData={editingPage}
         onClose={() => {
           setFormOpen(false);
           setEditingPage(null);
         }}
         onSuccess={handleFormSuccess}
+      />
+
+      <PageVersionModal
+        page={versionPage}
+        onClose={() => setVersionPage(null)}
+        onRestored={(verNum, restoredPage) => {
+          setVersionPage(restoredPage);
+          list.refetch();
+          showToast('success', 'Đã khôi phục phiên bản', `Đã tạo phiên bản mới từ Version #${verNum}.`);
+        }}
       />
 
       <DeleteConfirmModal

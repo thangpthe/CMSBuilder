@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bell, ChevronRight, Menu, Search, LogOut } from 'lucide-react';
+import { Bell, ChevronRight, Globe, Menu, Search, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../page-builder/Sidebar';
 import { useAuth } from '../../hooks/useAuth';
+import { useSite } from '../../hooks/useSite';
 import '../page-builder/styles.css';
 
 export interface AdminLayoutProps {
@@ -17,6 +18,7 @@ export default function AdminLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const { user, logoutUser } = useAuth();
+  const { sites, activeSite, setActiveSiteId } = useSite();
 
   const username = user?.username || user?.name || 'User';
   const avatarInitials = username.slice(0, 2).toUpperCase();
@@ -56,6 +58,45 @@ export default function AdminLayout({
             <ChevronRight size={14} />
             <strong>{breadcrumbLabel}</strong>
           </div>
+
+          {sites.length > 0 && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: 'var(--bg-subtle, #F8FAFC)',
+                border: '1px solid var(--border-subtle, #E2E8F0)',
+                borderRadius: 8,
+                padding: '4px 10px',
+                marginLeft: 8,
+              }}
+            >
+              <Globe size={14} color="var(--brand-primary, #4F46E5)" />
+              <select
+                data-testid="site-switcher"
+                aria-label="Chọn Website đang quản lý"
+                value={activeSite?.id ?? ''}
+                onChange={(e) => setActiveSiteId(e.target.value)}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: 'var(--text-primary, #0F172A)',
+                  cursor: 'pointer',
+                  outline: 'none',
+                  maxWidth: 180,
+                }}
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.status === 'active' ? 'active' : s.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="global-search">
             <Search size={16} />

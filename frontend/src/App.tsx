@@ -1,11 +1,14 @@
 import { AuthProvider } from "./contexts/AuthContext";
+import { SiteProvider } from "./contexts/SiteContext";
 import AppRoutes from "./routes/AppRoutes";
 import "./App.css";
 
 function App() {
   return (
     <AuthProvider>
-      <AppRoutes />
+      <SiteProvider>
+        <AppRoutes />
+      </SiteProvider>
     </AuthProvider>
   );
 }

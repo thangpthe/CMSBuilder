@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Blocks,
   FileText,
+  Globe,
   PanelsTopLeft,
   PanelLeftClose,
   LayoutDashboard,
@@ -26,6 +27,12 @@ const baseNavItems: NavItem[] = [
     systemAdminOnly: true,
   },
   { icon: Blocks, label: 'Trình soạn thảo', path: '/page-builder' },
+  {
+    icon: Globe,
+    label: 'Quản lý Website',
+    path: '/sites',
+    matchPaths: ['/sites'],
+  },
   {
     icon: FileText,
     label: 'Quản lý trang',

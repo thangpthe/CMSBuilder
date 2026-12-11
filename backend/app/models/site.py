@@ -48,7 +48,7 @@ class Site(Base):
         ),
         Index(
             "ix_sites_domain_lower_unique",
-            func.lower("domain"),
+            text("lower(domain)"),
             unique=True,
             postgresql_where=text("domain IS NOT NULL"),
         ),

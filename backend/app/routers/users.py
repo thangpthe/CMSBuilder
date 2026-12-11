@@ -1,7 +1,7 @@
-
+﻿
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
 from app.db.session import get_db
@@ -32,12 +32,12 @@ def require_system_admin(
     response_model=UserListResponse,
     summary="Get List Users",
 )
-def get_users(
+async def get_users(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     role: str | None = Query(default=None),
     is_active: bool | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     _: User = Depends(require_system_admin),
 ):
     filters = []
@@ -55,7 +55,7 @@ def get_users(
         total_statement = total_statement.where(*filters)
         users_statement = users_statement.where(*filters)
 
-    total = db.scalar(total_statement) or 0
+    total = await db.scalar(total_statement) or 0
 
     users_statement = (
         users_statement
@@ -64,7 +64,8 @@ def get_users(
         .limit(limit)
     )
 
-    users = db.scalars(users_statement).all()
+    users_result = await db.scalars(users_statement)
+    users = users_result.all()
 
     return UserListResponse(
         items=users,
@@ -72,3 +73,4 @@ def get_users(
         skip=skip,
         limit=limit,
     )
+

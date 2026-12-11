@@ -11,6 +11,7 @@ import {
   FiSlash,
   FiUser,
   FiLayout,
+  FiClock,
 } from 'react-icons/fi';
 import type { Page, PageStatus } from '../types/page.types';
 
@@ -45,8 +46,11 @@ export function stripSlugPrefix(slug: string): string {
   return (slug ?? '').trim().replace(/^(?:\/+|p\/)+/i, '');
 }
 
-export function displaySlug(slug: string): string {
+export function displaySlug(slug: string, siteSlug?: string): string {
   const s = stripSlugPrefix(slug);
+  if (siteSlug) {
+    return s ? `/s/${siteSlug}/${s}` : `/s/${siteSlug}`;
+  }
   return s ? `/p/${s}` : '/p';
 }
 
@@ -127,12 +131,14 @@ export const StatusBadge: React.FC<{ status: PageStatus }> = ({ status }) => {
 };
 
 export interface PageRowActions {
+  siteSlug?: string;
   onEdit: (page: Page) => void;
   onDelete: (page: Page) => void;
   onPreview: (page: Page) => void;
   onToggleStatus: (page: Page) => void;
   onCopySlug: (page: Page) => void;
   onBuildContent?: (page: Page) => void;
+  onViewVersions?: (page: Page) => void;
 }
 
 export const iconBtnStyle: React.CSSProperties = {
@@ -177,6 +183,7 @@ const clamp2: React.CSSProperties = {
 
 export const PageTableRow: React.FC<PageTableRowProps> = ({
   page,
+  siteSlug,
   busy,
   onEdit,
   onDelete,
@@ -184,6 +191,7 @@ export const PageTableRow: React.FC<PageTableRowProps> = ({
   onToggleStatus,
   onCopySlug,
   onBuildContent,
+  onViewVersions,
 }) => {
   const [hover, setHover] = useState(false);
   const published = page.status === 'published';
@@ -245,13 +253,13 @@ export const PageTableRow: React.FC<PageTableRowProps> = ({
               textOverflow: 'ellipsis',
             }}
           >
-            {displaySlug(page.slug)}
+            {displaySlug(page.slug, siteSlug)}
           </code>
           <button
             type="button"
             style={iconBtnStyle}
             title="Sao chép đường dẫn"
-            aria-label={`Sao chép đường dẫn ${displaySlug(page.slug)}`}
+            aria-label={`Sao chép đường dẫn ${displaySlug(page.slug, siteSlug)}`}
             onClick={() => onCopySlug(page)}
           >
             <FiCopy size={14} color={COLORS.muted} />
@@ -281,6 +289,18 @@ export const PageTableRow: React.FC<PageTableRowProps> = ({
             onClick={() => onBuildContent(page)}
           >
             <FiLayout size={16} color={COLORS.primary} />
+          </button>
+        )}
+        {onViewVersions && (
+          <button
+            type="button"
+            style={iconBtnStyle}
+            title="Lịch sử phiên bản"
+            aria-label={`Lịch sử phiên bản ${page.title}`}
+            disabled={busy}
+            onClick={() => onViewVersions(page)}
+          >
+            <FiClock size={16} color={COLORS.muted} />
           </button>
         )}
         <button

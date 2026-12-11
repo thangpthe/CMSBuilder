@@ -3,6 +3,7 @@ import LoginPage from "../pages/auth/LoginPage";
 import RegisterPage from "../pages/auth/RegisterPage";
 import PageBuilderPage from "../pages/page-builder/PageBuilderPage";
 import PageListPage from "../pages/pages-management/PageListPage";
+import SitesPage from "../pages/sites/SitesPage";
 import PublicPage from "../pages/public/PublicPage";
 import DashboardPage from "../pages/dashboard/DashboardPage";
 import ProtectedRoute from "./ProtectedRoute";
@@ -65,6 +66,16 @@ function AppRoutes() {
         }
       />
 
+      {/* Site Management */}
+      <Route
+        path="/sites"
+        element={
+          <ProtectedRoute>
+            <SitesPage />
+          </ProtectedRoute>
+        }
+      />
+
       {/* Page Management */}
       <Route
         path="/pages"
@@ -99,7 +110,9 @@ function AppRoutes() {
         }
       />
 
-      {/* Public Page */}
+      {/* Public Page (Site-scoped & legacy routes) */}
+      <Route path="/s/:siteSlug" element={<PublicPage />} />
+      <Route path="/s/:siteSlug/:slug" element={<PublicPage />} />
       <Route path="/p" element={<PublicPage />} />
       <Route path="/p/*" element={<PublicPage />} />
       <Route path="/public" element={<PublicPage />} />

@@ -1,12 +1,12 @@
-from typing import Any
+﻿from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
 
 
-def record_audit_log(
-    db: Session,
+async def record_audit_log(
+    db: AsyncSession,
     *,
     user_id: int | None,
     site_id: int | None,
@@ -28,3 +28,5 @@ def record_audit_log(
     )
     db.add(entry)
     return entry
+
+
